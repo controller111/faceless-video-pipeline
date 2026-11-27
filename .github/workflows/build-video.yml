@@ -1,0 +1,48 @@
+name: build-video
+
+on:
+  workflow_dispatch:
+    inputs:
+      script_path:
+        description: "Path to the script text file"
+        required: true
+        default: "inputs/script.txt"
+      burn_subtitles:
+        description: "Burn subtitles into the video (true/false)"
+        required: false
+        default: "true"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Generate voiceover + subtitles (edge-tts)
+        run: python src/generate_voiceover.py --script "${{ inputs.script_path }}"
+
+      - name: Fetch free stock footage (Pexels)
+        env:
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+        run: python src/fetch_footage.py
+
+      - name: Assemble video
+        run: python src/assemble_video.py
+
+      - name: Upload video artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-output
+          path: |
+            output/voiceover.mp3
+            output/subtitles.srt
+            output/final.mp4
+            output/final_subtitled.mp4
+          if-no-files-found: warn
