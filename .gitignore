@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+output/*.mp3
+output/*.srt
+output/*.mp4
+output/manifest.json
+assets/footage/
+assets/music.mp3
+.env
