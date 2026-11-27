@@ -31,6 +31,34 @@ MUSIC_FADE_IN=1.5; MUSIC_FADE_OUT=2.0
 CHANNEL_NAME="The Calm Balance"   # PENDING user confirmation (Muse item 12)
 DISCLAIMER="Education only \u2014 not financial advice"
 
+# ---- per-channel config (channels/<slug>.json); everything below can be overridden per channel
+_cands=[Path(__file__).resolve().parents[1], Path("/home/sandbox/pipeline/faceless-video-pipeline")]
+REPO=next((c for c in _cands if (c/"channels").exists()), _cands[0])
+CH_CONF_PATH=os.environ.get("CHANNEL_CONFIG","")
+CH_CONF={}
+if CH_CONF_PATH:
+    cp=Path(CH_CONF_PATH)
+    if not cp.is_absolute(): cp=REPO/cp
+    if cp.exists():
+        CH_CONF=json.loads(cp.read_text(encoding='utf-8'))
+        CHANNEL_NAME=CH_CONF.get("channel_name",CHANNEL_NAME)
+        DISCLAIMER=CH_CONF.get("disclaimer",DISCLAIMER)
+        _m=CH_CONF.get("music") or {}
+        if _m:
+            MUSIC=(REPO/_m["file"]) if _m.get("file") else MUSIC
+            MUSIC_VOL=float(_m.get("volume",MUSIC_VOL))
+            MUSIC_FADE_IN=float(_m.get("fade_in_seconds",MUSIC_FADE_IN))
+            MUSIC_FADE_OUT=float(_m.get("fade_out_seconds",MUSIC_FADE_OUT))
+        _b=CH_CONF.get("brand") or {}
+        def _hex(v,d):
+            v=(v or "").lstrip("#")
+            return tuple(int(v[i:i+2],16) for i in (0,2,4)) if len(v)==6 else d
+        NAVY=_hex(_b.get("navy"),NAVY); GOLD=_hex(_b.get("gold"),GOLD)
+        EMERALD=_hex(_b.get("emerald"),EMERALD); OFFWHITE=_hex(_b.get("offwhite"),OFFWHITE)
+        if CH_CONF.get("footage_dir"): FOOT=REPO/CH_CONF["footage_dir"]
+        _sh=CH_CONF.get("shot_seconds") or {}
+        if _sh.get("target"): SHOT_TARGET=float(_sh["target"])
+
 def parse_srt(p):
     cues=[]
     for block in Path(p).read_text(encoding='utf-8').strip().split('\n\n'):
@@ -243,6 +271,7 @@ def cmd_chips():
     print("chips",len(CHIPS),"endcard ok")
 
 def cmd_plan():
+    print("channel",CHANNEL_NAME,"| config",CH_CONF_PATH or "(defaults)","| music",MUSIC,"exists",MUSIC.exists())
     print("audio",round(AUDIO_DUR,2),"shots",len(SHOTS),"chunks",len(CHUNKS))
     for k,ch in enumerate(CHUNKS):
         t0=SHOTS[ch[0]][0]; t1=SHOTS[ch[-1]][1]
