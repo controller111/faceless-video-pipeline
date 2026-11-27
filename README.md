@@ -47,7 +47,7 @@ python src/assemble_video.py
 
 | الحقل | معناه |
 |---|---|
-| `voice` | صوت edge-tts (مثل `ar-EG-ShakirNeural` أو `ar-EG-SalmaNeural`) |
+| `voice` | صوت edge-tts (الافتراضي `en-US-AndrewNeural` للإنجليزية؛ للعربية `ar-EG-ShakirNeural`) |
 | `accent_color` | لون الترجمة والعناوين |
 | `niche` / `footage_keywords` | النيتش وكلمات البحث عن المقاطع |
 | `resolution` | 1920×1080 للفيديو الطويل، 1080×1920 للقصير |
@@ -55,6 +55,6 @@ python src/assemble_video.py
 
 ## ملاحظات
 
-- edge-tts مجاني ويعمل بدون مفتاح، والأصوات العربية المصرية متوفرة.
+- edge-tts مجاني ويعمل بدون مفتاح، بأصوات إنجليزية وعربية كثيرة (القائمة: `edge-tts --list-voices`).
 - مقاطع Pexels وPixabay مرخصة للاستخدام التجاري بدون إسناد.
 - GitHub Actions مجاني: 2000 دقيقة شهريًا للمستودعات الخاصة، وغير محدود للعامة.
