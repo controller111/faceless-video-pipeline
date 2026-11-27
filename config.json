@@ -1,32 +1,38 @@
 {
   "channel_name": "The Calm Balance",
+  "channel_email": "Mimostafa220@gmail.com",
   "niche": "personal_finance",
   "language": "en",
   "voice": "en-US-AndrewNeural",
   "voice_rate": "-10%",
   "voice_pitch": "+0Hz",
-  "resolution": {
-    "width": 1920,
-    "height": 1080
+  "brand": {
+    "navy": "#0F2A43",
+    "gold": "#E9B44C",
+    "emerald": "#149A6B",
+    "offwhite": "#F7F5EF"
   },
+  "resolution": { "width": 1920, "height": 1080 },
   "fps": 30,
-  "bg_color": "#0E1117",
-  "accent_color": "#FFD166",
-  "text_color": "#FFFFFF",
+  "shot_seconds": { "min": 3, "max": 5, "target": 4.2 },
   "footage_source": "pexels",
-  "footage_keywords": [
-    "money",
-    "business",
-    "city",
-    "technology",
-    "office"
-  ],
-  "clips_count": 8,
-  "clip_min_seconds": 3,
-  "clip_max_seconds": 8,
-  "crossfade_seconds": 0.5,
+  "clips_count": 30,
   "burn_subtitles": true,
-  "subtitle_fontsize": 14,
+  "subtitle_fontsize": 16,
   "music_file": "assets/music.mp3",
-  "music_volume": 0.12
+  "music_volume": 0.06,
+  "music": {
+    "file": "assets/music.mp3",
+    "track": "Falling Snow",
+    "artist": "Aakash Gandhi",
+    "source": "YouTube Audio Library",
+    "volume": 0.06,
+    "fade_in_seconds": 1.5,
+    "fade_out_seconds": 2.0,
+    "loop": true,
+    "attribution_required": false,
+    "description_line": "Music: Falling Snow by Aakash Gandhi (YouTube Audio Library)"
+  },
+  "disclaimer": "Education only \u2014 not financial advice",
+  "rules_file": "docs/PRODUCTION_RULES.md"
 }
