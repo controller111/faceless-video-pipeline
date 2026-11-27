@@ -1,9 +1,9 @@
 {
-  "channel_name": "channel-1-personal-finance",
+  "channel_name": "The Calm Balance",
   "niche": "personal_finance",
   "language": "en",
   "voice": "en-US-AndrewNeural",
-  "voice_rate": "+0%",
+  "voice_rate": "-10%",
   "voice_pitch": "+0Hz",
   "resolution": {
     "width": 1920,
