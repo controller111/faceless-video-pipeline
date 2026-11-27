@@ -1,0 +1,52 @@
+{
+  "slug": "NEW-CHANNEL-SLUG",
+  "channel_name": "[CHANNEL NAME]",
+  "channel_email": "[google account email]",
+  "niche": "[niche]",
+  "language": "en",
+  "audience": "[who it is for]",
+  "voice": {
+    "engine": "edge-tts",
+    "name": "en-US-AndrewNeural",
+    "rate": "-10%",
+    "pitch": "+0Hz"
+  },
+  "brand": {
+    "navy": "#0F2A43",
+    "gold": "#E9B44C",
+    "emerald": "#149A6B",
+    "offwhite": "#F7F5EF"
+  },
+  "resolution": {
+    "width": 1920,
+    "height": 1080
+  },
+  "fps": 30,
+  "shot_seconds": {
+    "min": 3,
+    "max": 5,
+    "target": 4.2
+  },
+  "footage_source": "pexels",
+  "footage_dir": "footage/NEW-CHANNEL-SLUG",
+  "music": {
+    "file": "assets/music-NEW-CHANNEL-SLUG.mp3",
+    "track": "[track]",
+    "artist": "[artist]",
+    "source": "YouTube Audio Library",
+    "volume": 0.06,
+    "fade_in_seconds": 1.5,
+    "fade_out_seconds": 2.0,
+    "loop": true,
+    "attribution_required": false,
+    "description_line": "[Music: track by artist (YouTube Audio Library)]"
+  },
+  "disclaimer": "Education only — not financial advice",
+  "publishing": {
+    "title": "[video title]",
+    "language": "en",
+    "category": "Education",
+    "made_for_kids": false
+  },
+  "rules_file": "docs/PRODUCTION_RULES.md"
+}
