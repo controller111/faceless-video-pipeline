@@ -68,15 +68,21 @@ def main(srt, audio, outdir, outmp4):
     print(f"{len(cues)} cues")
     concat=[]
     prev_end=0.0
+    prev_png=None
     for i,(s,e,t) in enumerate(cues):
         png=out/f"card_{i:04d}.png"
         render(t,png)
-        dur=max(0.4,e-s)
-        concat.append((png,dur))
-    # end disclaimer card, 4.5s
+        if prev_png is not None and s - prev_end > 0.08:
+            concat.append((prev_png, s - prev_end))  # hold through the gap
+        concat.append((png, max(0.4, e - s)))
+        prev_end=e; prev_png=png
+    # end cards: channel subscribe + disclaimer
+    png=out/"card_end1.png"
+    render("Subscribe - The Calm Balance",png,lower_third="")
+    concat.append((png,3.0))
     png=out/"card_end.png"
     render("Education only, not financial advice.",png,lower_third="")
-    concat.append((png,4.5))
+    concat.append((png,4.0))
     lst=out/"concat.txt"
     with open(lst,'w') as f:
         for p,d in concat:
