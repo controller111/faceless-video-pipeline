@@ -23,4 +23,5 @@ All channels share the same rules in `docs/PRODUCTION_RULES.md`.
 ## Current channels
 | slug | name | account | niche | status |
 |---|---|---|---|---|
-| the-calm-balance | The Calm Balance | Mimostafa220@gmail.com | personal_finance | video 1 in production |
+| the-calm-balance | The Calm Balance | — | personal_finance | video 1 in production |
+
