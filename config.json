@@ -1,6 +1,6 @@
 {
   "channel_name": "The Calm Balance",
-  "channel_email": "Mimostafa220@gmail.com",
+  "channel_email": "",
   "niche": "personal_finance",
   "language": "en",
   "voice": "en-US-AndrewNeural",
@@ -36,3 +36,4 @@
   "disclaimer": "Education only \u2014 not financial advice",
   "rules_file": "docs/PRODUCTION_RULES.md"
 }
+
