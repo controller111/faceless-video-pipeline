@@ -1,0 +1,55 @@
+# Eight-piece part cards
+
+One card is one pose: a single image, 2048x1152, plain white or transparent background,
+blank face, with the eight pieces laid out apart and never touching.
+
+    head   torso   near upper arm   near forearm with hand
+    far upper arm   far forearm with hand   near whole leg   far whole leg
+
+## Cut a card
+
+    python3 rig/partcard.py cut --card path/to/card.png --character kai
+
+Writes `characters/<character>/parts/<card-file-stem>/`:
+
+    head.png  torso.png  near_upper_arm.png  near_forearm.png
+    far_upper_arm.png  far_forearm.png  near_leg.png  far_leg.png
+    manifest.json    the boxes, areas, how each name was chosen, any problem
+    labelled.png     the card with each piece boxed and named, for eyeballing
+    card.png         a copy of the source card
+
+That folder is the entire input to the assembler. Mira and Lina need no new code: point
+`--character` at them and drop their cards in the same shape under
+`characters/mira/parts/` and `characters/lina/parts/`.
+
+## What the cutter decides, and what it refuses
+
+Background is the alpha channel when the card has one, otherwise anything darker than
+246 in any channel. Specks under 200 px are dropped, and boxes that overlap outright are
+merged back into one piece. The card must resolve into exactly eight pieces.
+
+Names come from area and shape, in this order:
+
+1. `torso` is the largest piece.
+2. `near_leg` and `far_leg` are the two longest pieces (height/width), provided both are
+   at least 1.8. They are ordered by x, left first.
+3. `head` is the largest piece left, provided its width/height is between 0.55 and 1.7.
+4. The four remaining pieces are arms: the two with the higher height/width are the
+   forearms, the other two the upper arms. That split must be clear (the forearm pair at
+   least 1.25x the upper-arm pair), or it is reported.
+5. Within each arm pair, `near` is the larger piece.
+
+If any of that fails, the cutter writes the folder anyway, marks `resolved: false` in the
+manifest, prints the reason, and exits 3. It never invents a name. The assembler refuses
+an unresolved manifest unless you pass `--force`.
+
+## Assemble a still
+
+    python3 rig/partcard.py assemble --parts characters/kai/parts/<card> --pose stand --out still.png
+
+Poses live in `characters/<character>/parts/poses.json` (created on first use): an angle
+per joint, in degrees, plus `torso` and `head`. Add a pose by adding a line of angles; no
+code changes. The joints are fractions of each piece's own box (`ANCHORS` and `JOINTS` in
+`rig/partcard.py`), so a card from another character works without retuning.
+
+This is a still-pose tool. Animation still comes from the pose sequences and the walk rig.

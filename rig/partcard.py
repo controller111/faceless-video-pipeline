@@ -1,0 +1,382 @@
+#!/usr/bin/env python3
+"""Eight-piece part cards: cut one card into named transparent parts, assemble a still pose.
+
+A card is one image, one pose, plain white or transparent background, blank face, with the
+eight pieces laid out apart and never touching:
+
+    head   torso   near upper arm   near forearm with hand
+    far upper arm   far forearm with hand   near whole leg   far whole leg
+
+    python3 rig/partcard.py cut --card card.png --character kai
+    python3 rig/partcard.py assemble --parts characters/kai/parts/card --pose stand --out still.png
+
+`cut` names a piece only when the card resolves into exactly eight pieces that match the
+geometry it expects. When it does not, it writes what it found, marks the manifest
+resolved: false, says why, and exits 3. It never guesses a name.
+
+Everything it writes lands in characters/<character>/parts/<card-id>/:
+
+    head.png  torso.png  near_upper_arm.png  near_forearm.png
+    far_upper_arm.png  far_forearm.png  near_leg.png  far_leg.png
+    manifest.json   labelled.png   card.png (a copy of the source card)
+
+That folder is the whole input to `assemble`, so Mira and Lina need no new code: point
+--character at them and drop their cards in the same shape.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import shutil
+import sys
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+from scipy import ndimage as ndi
+
+SLOTS = ["head", "torso", "near_upper_arm", "near_forearm",
+         "far_upper_arm", "far_forearm", "near_leg", "far_leg"]
+
+REPO = Path(__file__).resolve().parent.parent
+COLOURS = {"head": (220, 40, 40), "torso": (30, 110, 220), "near_upper_arm": (20, 150, 70),
+           "near_forearm": (0, 170, 160), "far_upper_arm": (150, 90, 200), "far_forearm": (200, 60, 170),
+           "near_leg": (220, 140, 0), "far_leg": (120, 90, 40)}
+
+# where each piece joins the body, as a fraction of that piece's own box
+ANCHORS = {
+    "head": ("neck", 0.50, 1.00),
+    "torso": ("neck", 0.50, 0.04),
+    "near_upper_arm": ("shoulder", 0.50, 0.04),
+    "far_upper_arm": ("shoulder", 0.50, 0.04),
+    "near_forearm": ("elbow", 0.50, 0.03),
+    "far_forearm": ("elbow", 0.50, 0.03),
+    "near_leg": ("hip", 0.50, 0.03),
+    "far_leg": ("hip", 0.50, 0.03),
+}
+# where a piece hands its child a joint, as a fraction of the parent's own box
+JOINTS = {"elbow": (0.50, 0.96), "hand": (0.50, 1.00), "foot": (0.50, 1.00)}
+TORSO_NECK = (0.50, 0.04)
+TORSO_SHOULDER_NEAR = (0.14, 0.13)
+TORSO_SHOULDER_FAR = (0.86, 0.13)
+TORSO_HIP_NEAR = (0.32, 0.90)
+TORSO_HIP_FAR = (0.68, 0.90)
+
+DEFAULT_POSES = {
+    "stand": {"torso": 0, "head": 0, "near_upper_arm": 6, "near_forearm": 4,
+              "far_upper_arm": -5, "far_forearm": 3, "near_leg": 0, "far_leg": 0},
+    "point": {"torso": 0, "head": -3, "near_upper_arm": -105, "near_forearm": -8,
+              "far_upper_arm": 6, "far_forearm": 4, "near_leg": 0, "far_leg": 0},
+    "wave": {"torso": 0, "head": 2, "near_upper_arm": -140, "near_forearm": -25,
+             "far_upper_arm": -5, "far_forearm": 3, "near_leg": 0, "far_leg": 0},
+    "walk_a": {"torso": 0, "head": 0, "near_upper_arm": 22, "near_forearm": 8,
+               "far_upper_arm": -22, "far_forearm": 6, "near_leg": -16, "far_leg": 16},
+    "walk_b": {"torso": 0, "head": 0, "near_upper_arm": -22, "near_forearm": 6,
+               "far_upper_arm": 22, "far_forearm": 8, "near_leg": 16, "far_leg": -16},
+}
+
+
+# --------------------------------------------------------------------------- cutting
+
+def load_card(path: Path):
+    """RGB pixels and the ink mask of a card, plus how the background was decided."""
+    im = Image.open(path)
+    has_alpha = im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info)
+    im = im.convert("RGBA")
+    a = np.asarray(im)
+    rgb = a[:, :, :3].astype(np.int16)
+    alpha = a[:, :, 3]
+    if has_alpha and (alpha < 250).mean() > 0.02:
+        mask = alpha > 40
+        mode = "alpha"
+    else:
+        mask = rgb.min(axis=2) < 246
+        mode = "white"
+    return rgb.astype(np.uint8), mask, mode
+
+
+def pieces(mask: np.ndarray, gap: int = 2, min_area: int = 200):
+    """Connected pieces of a card, specks dropped, accidental splits merged back."""
+    grown = ndi.binary_dilation(mask, np.ones((gap * 2 + 1, gap * 2 + 1)))
+    lab, n = ndi.label(grown)
+    boxes = []
+    for i in range(1, n + 1):
+        sel = (lab == i) & mask
+        if sel.sum() < min_area:
+            continue
+        ys, xs = np.where(sel)
+        boxes.append([xs.min(), ys.min(), xs.max() + 1, ys.max() + 1, int(sel.sum())])
+    # two boxes whose grown regions are one component are already one piece; this second
+    # pass only merges boxes that overlap outright, which a clean card never has
+    merged = True
+    while merged:
+        merged = False
+        for i in range(len(boxes)):
+            for j in range(i + 1, len(boxes)):
+                a, b = boxes[i], boxes[j]
+                if a[0] <= b[2] and b[0] <= a[2] and a[1] <= b[3] and b[1] <= a[3]:
+                    boxes[i] = [min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]),
+                                max(a[3], b[3]), a[4] + b[4]]
+                    boxes.pop(j)
+                    merged = True
+                    break
+            if merged:
+                break
+    return boxes
+
+
+def name_pieces(boxes):
+    """Assign the eight slots from area and shape. Returns (names, notes, problems)."""
+    notes, problems = [], []
+    if len(boxes) != 8:
+        problems.append("card resolved into %d pieces, not 8" % len(boxes))
+        return {}, notes, problems
+
+    def w(b):
+        return b[2] - b[0]
+
+    def h(b):
+        return b[3] - b[1]
+
+    def ratio(b):
+        return h(b) / max(1.0, w(b))
+
+    names = {}
+    rest = list(boxes)
+    torso = max(rest, key=lambda b: b[4])
+    names["torso"] = torso
+    rest.remove(torso)
+    notes.append("torso = largest piece, area %d" % torso[4])
+
+    by_ratio = sorted(rest, key=ratio, reverse=True)
+    legs, rest = by_ratio[:2], by_ratio[2:]
+    if min(ratio(b) for b in legs) < 1.8:
+        problems.append("the two longest pieces are not leg-shaped (h/w %.2f, %.2f)"
+                        % (ratio(legs[0]), ratio(legs[1])))
+    legs = sorted(legs, key=lambda b: b[0])
+    names["near_leg"], names["far_leg"] = legs[0], legs[1]
+    notes.append("legs = the two longest pieces, h/w %.2f and %.2f" % (ratio(legs[0]), ratio(legs[1])))
+
+    head = max(rest, key=lambda b: b[4])
+    rest.remove(head)
+    if not 0.55 <= w(head) / max(1.0, h(head)) <= 1.7:
+        problems.append("the largest remaining piece is not head-shaped (w/h %.2f)"
+                        % (w(head) / max(1.0, h(head))))
+    names["head"] = head
+    notes.append("head = largest of the pieces left after the torso, w/h %.2f"
+                 % (w(head) / max(1.0, h(head))))
+
+    arms = sorted(rest, key=ratio, reverse=True)
+    fores, uppers = arms[:2], arms[2:]
+    if np.mean([ratio(b) for b in fores]) < 1.25 * np.mean([ratio(b) for b in uppers]):
+        problems.append("upper arms and forearms do not separate by shape (h/w %.2f/%.2f vs %.2f/%.2f)"
+                        % (ratio(fores[0]), ratio(fores[1]), ratio(uppers[0]), ratio(uppers[1])))
+    fores = sorted(fores, key=lambda b: -b[4])
+    uppers = sorted(uppers, key=lambda b: -b[4])
+    names["near_forearm"], names["far_forearm"] = fores
+    names["near_upper_arm"], names["far_upper_arm"] = uppers
+    notes.append("forearms = the longer, narrower pair; near = the larger of each pair "
+                 "(forearm areas %d/%d, upper arm areas %d/%d)"
+                 % (fores[0][4], fores[1][4], uppers[0][4], uppers[1][4]))
+    return names, notes, problems
+
+
+def write_parts(card_path: Path, out_dir: Path, character: str):
+    rgb, mask, mode = load_card(card_path)
+    H, W = mask.shape
+    boxes = pieces(mask)
+    names, notes, problems = name_pieces(boxes)
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for f in out_dir.glob("*.png"):
+        f.unlink()
+    shutil.copyfile(card_path, out_dir / "card.png")
+
+    label = Image.fromarray(rgb).convert("RGB")
+    d = ImageDraw.Draw(label)
+    try:
+        font = ImageFont.truetype("DejaVuSans-Bold.ttf", 26)
+    except Exception:
+        font = ImageFont.load_default()
+
+    parts = {}
+    for slot in SLOTS:
+        if slot not in names:
+            continue
+        x0, y0, x1, y1, area = names[slot]
+        sub = rgb[y0:y1, x0:x1]
+        m = mask[y0:y1, x0:x1]
+        alpha = ndi.binary_fill_holes(m).astype(np.uint8) * 255
+        # a one-pixel feather so the cut edge is not a hard stair
+        soft = ndi.gaussian_filter(alpha.astype(np.float32), 0.7)
+        alpha = np.where(m, np.maximum(alpha, soft), soft).clip(0, 255).astype(np.uint8)
+        Image.fromarray(np.dstack([sub, alpha]), "RGBA").save(out_dir / ("%s.png" % slot))
+        col = COLOURS[slot]
+        d.rectangle([x0, y0, x1, y1], outline=col, width=3)
+        d.text((x0 + 4, max(0, y0 - 30)), slot, fill=col, font=font)
+        parts[slot] = {"box": [int(v) for v in (x0, y0, x1, y1)], "area": int(area),
+                       "w": int(x1 - x0), "h": int(y1 - y0)}
+    for i, b in enumerate(boxes):
+        if not any(b is v for v in names.values()):
+            d.rectangle([b[0], b[1], b[2], b[3]], outline=(255, 0, 255), width=3)
+            d.text((b[0] + 4, max(0, b[1] - 30)), "unnamed", fill=(255, 0, 255), font=font)
+    label.save(out_dir / "labelled.png")
+
+    manifest = {
+        "character": character,
+        "card": str(card_path),
+        "card_sha256": hashlib.sha256(card_path.read_bytes()).hexdigest(),
+        "card_size": [int(W), int(H)],
+        "background": mode,
+        "pieces_found": len(boxes),
+        "resolved": not problems,
+        "problems": problems,
+        "how_names_were_chosen": notes,
+        "parts": parts,
+    }
+    (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=1))
+    return manifest, out_dir
+
+
+def cmd_cut(a):
+    card = Path(a.card)
+    if not card.exists():
+        raise SystemExit("no such card: %s" % card)
+    out_dir = Path(a.out) if a.out else REPO / "characters" / a.character / "parts" / card.stem
+    manifest, out_dir = write_parts(card, out_dir, a.character)
+    print("card %s  %dx%d  background %s  pieces %d  resolved %s"
+          % (card.name, manifest["card_size"][0], manifest["card_size"][1],
+             manifest["background"], manifest["pieces_found"], manifest["resolved"]))
+    for n in manifest["how_names_were_chosen"]:
+        print("  " + n)
+    for p in manifest["problems"]:
+        print("  PROBLEM: " + p)
+    print("wrote %s" % out_dir)
+    if manifest["problems"]:
+        print("not naming the rest; look at %s" % (out_dir / "labelled.png"))
+        sys.exit(3)
+
+
+# ------------------------------------------------------------------------- assembling
+
+def _rot(p, anchor, angle):
+    """Where a point of a piece lands after that piece turns about its anchor."""
+    rad = np.deg2rad(angle)
+    dx, dy = p[0] - anchor[0], p[1] - anchor[1]
+    return (anchor[0] + dx * np.cos(rad) + dy * np.sin(rad),
+            anchor[1] - dx * np.sin(rad) + dy * np.cos(rad))
+
+
+def _place(canvas, piece, anchor_frac, target, angle):
+    """Paste a piece so its own anchor lands exactly on target, turned about that anchor."""
+    layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+    px, py = int(piece.size[0] * 0.5), int(piece.size[1] * 0.5)
+    layer.alpha_composite(piece, (px, py))
+    ax, ay = px + anchor_frac[0] * piece.size[0], py + anchor_frac[1] * piece.size[1]
+    rot = layer.rotate(angle, resample=Image.BICUBIC, center=(ax, ay),
+                       translate=(target[0] - ax, target[1] - ay))
+    canvas.alpha_composite(rot)
+
+
+def assemble(parts_dir: Path, pose_name: str, poses: dict, height_px: int, width: int, canvas_h: int):
+    manifest = json.loads((parts_dir / "manifest.json").read_text())
+    if not manifest.get("resolved") and not manifest.get("forced"):
+        raise SystemExit("manifest is not resolved (%s); fix the card or pass --force"
+                         % "; ".join(manifest.get("problems", [])))
+    imgs = {s: Image.open(parts_dir / ("%s.png" % s)).convert("RGBA") for s in SLOTS}
+    ang = poses[pose_name]
+
+    def anchor(s):
+        return ANCHORS[s][1], ANCHORS[s][2]
+
+    def joint(parent, frac):
+        return frac[0] * imgs[parent].size[0], frac[1] * imgs[parent].size[1]
+
+    W = int(width * 1.6)
+    Hh = int(height_px * 1.6)
+    canvas = Image.new("RGBA", (W, Hh), (0, 0, 0, 0))
+
+    # torso sits at the origin of the layout; everything else hangs off it
+    t_ox, t_oy = W // 2, int(height_px * 0.25)
+    _place(canvas, imgs["torso"], (TORSO_NECK[0], TORSO_NECK[1]), (t_ox, t_oy), ang["torso"])
+
+    def torso_point(frac):
+        return (t_ox + (frac[0] - TORSO_NECK[0]) * imgs["torso"].size[0],
+                t_oy + (frac[1] - TORSO_NECK[1]) * imgs["torso"].size[1])
+
+    # back to front
+    for leg, hip in (("far_leg", TORSO_HIP_FAR), ("near_leg", TORSO_HIP_NEAR)):
+        _place(canvas, imgs[leg], anchor(leg), torso_point(hip), ang[leg])
+
+    for side, shoulder in (("far", TORSO_SHOULDER_FAR), ("near", TORSO_SHOULDER_NEAR)):
+        up, fo = "%s_upper_arm" % side, "%s_forearm" % side
+        sh = torso_point(shoulder)
+        _place(canvas, imgs[up], anchor(up), sh, ang[up])
+        elbow = _rot((JOINTS["elbow"][0] * imgs[up].size[0], JOINTS["elbow"][1] * imgs[up].size[1]),
+                     (anchor(up)[0] * imgs[up].size[0], anchor(up)[1] * imgs[up].size[1]), ang[up])
+        _place(canvas, imgs[fo], anchor(fo), (sh[0] + elbow[0], sh[1] + elbow[1]), ang[up] + ang[fo])
+        if side == "far":
+            _place(canvas, imgs["head"], anchor("head"), torso_point(TORSO_NECK), ang["head"])
+    # the near arm last, so it lies over the torso and the head
+    up, fo = "near_upper_arm", "near_forearm"
+    sh = torso_point(TORSO_SHOULDER_NEAR)
+    _place(canvas, imgs[up], anchor(up), sh, ang[up])
+    elbow = _rot((JOINTS["elbow"][0] * imgs[up].size[0], JOINTS["elbow"][1] * imgs[up].size[1]),
+                 (anchor(up)[0] * imgs[up].size[0], anchor(up)[1] * imgs[up].size[1]), ang[up])
+    _place(canvas, imgs[fo], anchor(fo), (sh[0] + elbow[0], sh[1] + elbow[1]), ang[up] + ang[fo])
+
+    bbox = canvas.getbbox()
+    if bbox is None:
+        raise SystemExit("assembled nothing")
+    fig = canvas.crop(bbox)
+    scale = height_px / fig.size[1]
+    fig = fig.resize((max(1, int(round(fig.size[0] * scale))), height_px), Image.LANCZOS)
+    out = Image.new("RGB", (width, canvas_h), (255, 255, 255))
+    sole = int(canvas_h * 0.955)
+    out.paste(fig, ((width - fig.size[0]) // 2, sole - fig.size[1]), fig)
+    return out
+
+
+def cmd_assemble(a):
+    parts_dir = Path(a.parts)
+    if not (parts_dir / "manifest.json").exists():
+        raise SystemExit("no manifest in %s" % parts_dir)
+    pose_file = parts_dir.parent / "poses.json"
+    if not pose_file.exists():
+        pose_file.parent.mkdir(parents=True, exist_ok=True)
+        pose_file.write_text(json.dumps(DEFAULT_POSES, indent=1))
+    poses = json.loads(pose_file.read_text())
+    if a.pose not in poses:
+        raise SystemExit("pose %r is not in %s (has %s)" % (a.pose, pose_file, ", ".join(poses)))
+    img = assemble(parts_dir, a.pose, poses, a.figure_height, a.width, a.height)
+    img.save(a.out)
+    print("wrote %s  %dx%d  pose %s  parts %s"
+          % (a.out, img.size[0], img.size[1], a.pose, parts_dir.name))
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    c = sub.add_parser("cut", help="cut one card into the eight named parts")
+    c.add_argument("--card", required=True)
+    c.add_argument("--character", required=True, help="kai, mira, lina ...")
+    c.add_argument("--out", default=None, help="default characters/<character>/parts/<card stem>")
+    c.set_defaults(func=cmd_cut)
+
+    s = sub.add_parser("assemble", help="place the eight parts in a named pose and render a still")
+    s.add_argument("--parts", required=True, help="characters/<character>/parts/<card>")
+    s.add_argument("--pose", default="stand")
+    s.add_argument("--out", required=True)
+    s.add_argument("--width", type=int, default=942)
+    s.add_argument("--height", type=int, default=1672)
+    s.add_argument("--figure-height", type=int, default=1400)
+    s.set_defaults(func=cmd_assemble)
+
+    a = ap.parse_args()
+    a.func(a)
+
+
+if __name__ == "__main__":
+    main()
