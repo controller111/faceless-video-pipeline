@@ -30,6 +30,7 @@ import hashlib
 import json
 import shutil
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -333,7 +334,7 @@ def _place(canvas, piece, anchor, target, angle):
     canvas.alpha_composite(rot)
 
 
-def assemble(parts_dir: Path, pose_name: str, poses: dict, height_px: int, width: int, canvas_h: int):
+def pose_figure(parts_dir: Path, pose_name: str, poses: dict):
     manifest = json.loads((parts_dir / "manifest.json").read_text())
     if not manifest.get("resolved") and not manifest.get("forced"):
         raise SystemExit("manifest is not resolved (%s); fix the card or pass --force"
@@ -346,8 +347,8 @@ def assemble(parts_dir: Path, pose_name: str, poses: dict, height_px: int, width
     top = {s: _band_centre(imgs[s], 0.04, top=True) for s in SLOTS}
     bot = {s: _band_centre(imgs[s], 0.04, top=False) for s in SLOTS}
 
-    W = int(width * 3)
-    Hh = int(canvas_h * 3)
+    # a generous posing canvas; the figure is cropped out of it and scaled afterwards
+    W, Hh = 4096, 5120
     canvas = Image.new("RGBA", (W, Hh), (0, 0, 0, 0))
     torso_mid = (W // 2, int(Hh * 0.30))
 
@@ -393,23 +394,31 @@ def assemble(parts_dir: Path, pose_name: str, poses: dict, height_px: int, width
     bbox = canvas.getbbox()
     if bbox is None:
         raise SystemExit("assembled nothing")
-    fig = canvas.crop(bbox)
-    # fit the whole figure inside the frame, whatever the angles did to its box
-    sole = int(canvas_h * 0.955)
-    room_h = sole
-    room_w = width - 16
-    scale = min(room_h / fig.size[1], room_w / fig.size[0], height_px / fig.size[1])
-    fig = fig.resize((max(1, int(round(fig.size[0] * scale))), max(1, int(round(fig.size[1] * scale)))),
-                     Image.LANCZOS)
-    if fig.size[1] > room_h or fig.size[0] > room_w:
-        raise SystemExit("figure does not fit the frame after scaling: %dx%d in %dx%d"
-                         % (fig.size[0], fig.size[1], room_w, room_h))
-    out = Image.new("RGB", (width, canvas_h), (255, 255, 255))
-    out.paste(fig, ((width - fig.size[0]) // 2, sole - fig.size[1]), fig)
-    out.info["figure_px"] = fig.size
-    out.info["scale"] = scale
-    out.info["canvas"] = (width, canvas_h)
-    return out
+    return canvas.crop(bbox)
+
+
+def scale_path(parts_dir: Path) -> Path:
+    """One scale per character, kept beside the cards, not inside one of them."""
+    return parts_dir.parent / "scale.json"
+
+
+def locked_scale(parts_dir: Path, figure_height: int, poses: dict, relock: bool = False):
+    """The character's scale, fitted once on the stand pose and then never re-fitted."""
+    p = scale_path(parts_dir)
+    if p.exists() and not relock:
+        cfg = json.loads(p.read_text())
+        return float(cfg["px_per_native"]), cfg
+    stand = pose_figure(parts_dir, "stand", poses)
+    sc = figure_height / stand.size[1]
+    cfg = {"px_per_native": sc,
+           "fitted_on": "stand",
+           "stand_native_px": [int(stand.size[0]), int(stand.size[1])],
+           "stand_px": [int(round(stand.size[0] * sc)), int(round(stand.size[1] * sc))],
+           "from_card": str(parts_dir.name),
+           "locked_at": datetime.now().isoformat(timespec="seconds")}
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(cfg, indent=1))
+    return sc, cfg
 
 
 def cmd_assemble(a):
@@ -423,11 +432,23 @@ def cmd_assemble(a):
     poses = json.loads(pose_file.read_text())
     if a.pose not in poses:
         raise SystemExit("pose %r is not in %s (has %s)" % (a.pose, pose_file, ", ".join(poses)))
-    img = assemble(parts_dir, a.pose, poses, a.figure_height, a.width, a.height)
-    img.save(a.out)
-    print("wrote %s  canvas %dx%d  figure %dx%d px  pose %s  parts %s"
-          % (a.out, img.size[0], img.size[1], img.info["figure_px"][0],
-             img.info["figure_px"][1], a.pose, parts_dir.name))
+
+    sc, cfg = locked_scale(parts_dir, a.figure_height, poses, a.relock_scale)
+    fig = pose_figure(parts_dir, a.pose, poses)
+    fig = fig.resize((max(1, int(round(fig.size[0] * sc))), max(1, int(round(fig.size[1] * sc)))),
+                     Image.LANCZOS)
+
+    # the scale is fixed, so a pose that does not fit gets a bigger canvas, never a smaller figure
+    need_w = max(a.width, fig.size[0] + 16)
+    need_h = max(a.height, int(np.ceil(fig.size[1] / 0.955)) + 1)
+    sole = int(need_h * 0.955)
+    out = Image.new("RGB", (need_w, need_h), (255, 255, 255))
+    out.paste(fig, ((need_w - fig.size[0]) // 2, sole - fig.size[1]), fig)
+    out.save(a.out)
+    padded = " padded" if (need_w, need_h) != (a.width, a.height) else ""
+    print("wrote %s  canvas %dx%d%s  figure %dx%d px  pose %s  scale %.5f px/unit (%s)"
+          % (a.out, need_w, need_h, padded, fig.size[0], fig.size[1], a.pose, sc,
+             "locked on stand" if cfg.get("fitted_on") == "stand" else "stored"))
 
 
 def main():
@@ -446,7 +467,10 @@ def main():
     s.add_argument("--out", required=True)
     s.add_argument("--width", type=int, default=942)
     s.add_argument("--height", type=int, default=1672)
-    s.add_argument("--figure-height", type=int, default=1400)
+    s.add_argument("--figure-height", type=int, default=1400,
+                   help="height of the stand pose, used once to fit the character's scale")
+    s.add_argument("--relock-scale", action="store_true",
+                   help="re-fit the scale on the stand pose and overwrite scale.json")
     s.set_defaults(func=cmd_assemble)
 
     a = ap.parse_args()

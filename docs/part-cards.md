@@ -52,4 +52,13 @@ per joint, in degrees, plus `torso` and `head`. Add a pose by adding a line of a
 code changes. The joints are fractions of each piece's own box (`ANCHORS` and `JOINTS` in
 `rig/partcard.py`), so a card from another character works without retuning.
 
+## Scale
+
+One character, one scale. The first `assemble` fits the scale on the **stand** pose and writes
+`characters/<character>/parts/scale.json`; every later pose of that character reuses it and
+never re-fits, so a stand shot and a point shot are the same size on screen. When a pose is
+wider or taller than the frame at that scale, the canvas grows around the figure and the run
+prints the canvas size it used. The figure is never shrunk to fit, and the sole line stays put.
+`--relock-scale` re-fits on stand and overwrites the file, for when a character's card changes.
+
 This is a still-pose tool. Animation still comes from the pose sequences and the walk rig.
