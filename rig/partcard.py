@@ -40,6 +40,9 @@ SLOTS = ["head", "torso", "near_upper_arm", "near_forearm",
          "far_upper_arm", "far_forearm", "near_leg", "far_leg"]
 
 REPO = Path(__file__).resolve().parent.parent
+SHORT = {"head": "head", "torso": "torso", "near_upper_arm": "N up", "near_forearm": "N fore",
+         "far_upper_arm": "F up", "far_forearm": "F fore", "near_leg": "N leg", "far_leg": "F leg"}
+
 COLOURS = {"head": (220, 40, 40), "torso": (30, 110, 220), "near_upper_arm": (20, 150, 70),
            "near_forearm": (0, 170, 160), "far_upper_arm": (150, 90, 200), "far_forearm": (200, 60, 170),
            "near_leg": (220, 140, 0), "far_leg": (120, 90, 40)}
@@ -63,17 +66,26 @@ TORSO_SHOULDER_FAR = (0.86, 0.13)
 TORSO_HIP_NEAR = (0.32, 0.90)
 TORSO_HIP_FAR = (0.68, 0.90)
 
+DEFAULT_DRAW = ["far_leg", "far_upper_arm", "far_forearm", "near_leg",
+               "torso", "head", "near_upper_arm", "near_forearm"]
+
 DEFAULT_POSES = {
     "stand": {"torso": 0, "head": 0, "near_upper_arm": 6, "near_forearm": 4,
-              "far_upper_arm": -5, "far_forearm": 3, "near_leg": 0, "far_leg": 0},
+              "far_upper_arm": -5, "far_forearm": 3, "near_leg": 0, "far_leg": 0,
+              "draw": ["far_leg", "near_leg", "far_upper_arm", "far_forearm",
+                       "near_upper_arm", "near_forearm", "torso", "head"]},
     "point": {"torso": 0, "head": -3, "near_upper_arm": -105, "near_forearm": -8,
-              "far_upper_arm": 6, "far_forearm": 4, "near_leg": 0, "far_leg": 0},
+              "far_upper_arm": 6, "far_forearm": 4, "near_leg": 0, "far_leg": 0,
+              "draw": DEFAULT_DRAW},
     "wave": {"torso": 0, "head": 2, "near_upper_arm": -140, "near_forearm": -25,
-             "far_upper_arm": -5, "far_forearm": 3, "near_leg": 0, "far_leg": 0},
+             "far_upper_arm": -5, "far_forearm": 3, "near_leg": 0, "far_leg": 0,
+             "draw": DEFAULT_DRAW},
     "walk_a": {"torso": 0, "head": 0, "near_upper_arm": 22, "near_forearm": 8,
-               "far_upper_arm": -22, "far_forearm": 6, "near_leg": -16, "far_leg": 16},
+               "far_upper_arm": -22, "far_forearm": 6, "near_leg": -16, "far_leg": 16,
+               "draw": DEFAULT_DRAW},
     "walk_b": {"torso": 0, "head": 0, "near_upper_arm": -22, "near_forearm": 6,
-               "far_upper_arm": 22, "far_forearm": 8, "near_leg": 16, "far_leg": -16},
+               "far_upper_arm": 22, "far_forearm": 8, "near_leg": 16, "far_leg": -16,
+               "draw": DEFAULT_DRAW},
 }
 
 
@@ -196,7 +208,7 @@ def write_parts(card_path: Path, out_dir: Path, character: str):
     label = Image.fromarray(rgb).convert("RGB")
     d = ImageDraw.Draw(label)
     try:
-        font = ImageFont.truetype("DejaVuSans-Bold.ttf", 26)
+        font = ImageFont.truetype("DejaVuSans-Bold.ttf", 22)
     except Exception:
         font = ImageFont.load_default()
 
@@ -214,7 +226,11 @@ def write_parts(card_path: Path, out_dir: Path, character: str):
         Image.fromarray(np.dstack([sub, alpha]), "RGBA").save(out_dir / ("%s.png" % slot))
         col = COLOURS[slot]
         d.rectangle([x0, y0, x1, y1], outline=col, width=3)
-        d.text((x0 + 4, max(0, y0 - 30)), slot, fill=col, font=font)
+        code = SHORT[slot]
+        tw = d.textlength(code, font=font)
+        ty = y0 - 26 if y0 >= 26 else y1 + 4
+        d.rectangle([x0, ty - 2, x0 + tw + 6, ty + 22], fill=(255, 255, 255), outline=col)
+        d.text((x0 + 3, ty), code, fill=col, font=font)
         parts[slot] = {"box": [int(v) for v in (x0, y0, x1, y1)], "area": int(area),
                        "w": int(x1 - x0), "h": int(y1 - y0)}
     for i, b in enumerate(boxes):
@@ -260,6 +276,44 @@ def cmd_cut(a):
 
 # ------------------------------------------------------------------------- assembling
 
+def _mask(img):
+    return np.asarray(img)[:, :, 3] > 40
+
+
+def _rows_of(img):
+    m = _mask(img)
+    r = np.where(m.any(axis=1))[0]
+    return m, int(r.min()), int(r.max())
+
+
+def _band_centre(img, frac, top=True):
+    """Centre of the piece's own ink in a thin band at its top or bottom, in piece pixels."""
+    m, r0, r1 = _rows_of(img)
+    h = max(1, r1 - r0)
+    n = max(2, int(round(h * frac)))
+    band = m[r0:r0 + n] if top else m[r1 - n:r1 + 1]
+    xs = np.where(band.any(axis=0))[0]
+    y = float(r0) if top else float(r1)
+    return ((xs.min() + xs.max()) / 2.0, y)
+
+
+def _edge_at(img, frac_y, side):
+    """A point on the piece's own silhouette edge at a fraction of its height."""
+    m, r0, r1 = _rows_of(img)
+    y = int(round(r0 + (r1 - r0) * frac_y))
+    y = min(max(y, r0), r1)
+    xs = np.where(m[y])[0]
+    return (float(xs.min()) if side == "left" else float(xs.max()), float(y))
+
+
+def _span_at(img, frac_y):
+    m, r0, r1 = _rows_of(img)
+    y = int(round(r0 + (r1 - r0) * frac_y))
+    y = min(max(y, r0), r1)
+    xs = np.where(m[y])[0]
+    return float(xs.min()), float(xs.max()), float(y)
+
+
 def _rot(p, anchor, angle):
     """Where a point of a piece lands after that piece turns about its anchor."""
     rad = np.deg2rad(angle)
@@ -268,12 +322,12 @@ def _rot(p, anchor, angle):
             anchor[1] - dx * np.sin(rad) + dy * np.cos(rad))
 
 
-def _place(canvas, piece, anchor_frac, target, angle):
+def _place(canvas, piece, anchor, target, angle):
     """Paste a piece so its own anchor lands exactly on target, turned about that anchor."""
     layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
     px, py = int(piece.size[0] * 0.5), int(piece.size[1] * 0.5)
     layer.alpha_composite(piece, (px, py))
-    ax, ay = px + anchor_frac[0] * piece.size[0], py + anchor_frac[1] * piece.size[1]
+    ax, ay = px + anchor[0], py + anchor[1]
     rot = layer.rotate(angle, resample=Image.BICUBIC, center=(ax, ay),
                        translate=(target[0] - ax, target[1] - ay))
     canvas.alpha_composite(rot)
@@ -286,55 +340,75 @@ def assemble(parts_dir: Path, pose_name: str, poses: dict, height_px: int, width
                          % "; ".join(manifest.get("problems", [])))
     imgs = {s: Image.open(parts_dir / ("%s.png" % s)).convert("RGBA") for s in SLOTS}
     ang = poses[pose_name]
+    draw = ang.get("draw", DEFAULT_DRAW)
 
-    def anchor(s):
-        return ANCHORS[s][1], ANCHORS[s][2]
+    # every joint is measured on the pieces themselves, never a fixed fraction of the body
+    top = {s: _band_centre(imgs[s], 0.04, top=True) for s in SLOTS}
+    bot = {s: _band_centre(imgs[s], 0.04, top=False) for s in SLOTS}
 
-    def joint(parent, frac):
-        return frac[0] * imgs[parent].size[0], frac[1] * imgs[parent].size[1]
-
-    W = int(width * 1.6)
-    Hh = int(height_px * 1.6)
+    W = int(width * 3)
+    Hh = int(canvas_h * 3)
     canvas = Image.new("RGBA", (W, Hh), (0, 0, 0, 0))
+    torso_mid = (W // 2, int(Hh * 0.30))
 
-    # torso sits at the origin of the layout; everything else hangs off it
-    t_ox, t_oy = W // 2, int(height_px * 0.25)
-    _place(canvas, imgs["torso"], (TORSO_NECK[0], TORSO_NECK[1]), (t_ox, t_oy), ang["torso"])
+    def torso_pt(p):
+        return (torso_mid[0] + (p[0] - top["torso"][0]), torso_mid[1] + (p[1] - top["torso"][1]))
 
-    def torso_point(frac):
-        return (t_ox + (frac[0] - TORSO_NECK[0]) * imgs["torso"].size[0],
-                t_oy + (frac[1] - TORSO_NECK[1]) * imgs["torso"].size[1])
+    shoulder = {"near": torso_pt(_edge_at(imgs["torso"], 0.13, "left")),
+                "far": torso_pt(_edge_at(imgs["torso"], 0.13, "right"))}
+    hip_span = _span_at(imgs["torso"], 0.97)
+    hip = {"near": torso_pt((hip_span[0] + (hip_span[1] - hip_span[0]) * 0.30, hip_span[2])),
+           "far": torso_pt((hip_span[0] + (hip_span[1] - hip_span[0]) * 0.70, hip_span[2]))}
+    neck = torso_pt(top["torso"])
 
-    # back to front
-    for leg, hip in (("far_leg", TORSO_HIP_FAR), ("near_leg", TORSO_HIP_NEAR)):
-        _place(canvas, imgs[leg], anchor(leg), torso_point(hip), ang[leg])
+    def put(slot, target, angle):
+        _place(canvas, imgs[slot], top[slot] if slot != "head" else bot[slot], target, angle)
 
-    for side, shoulder in (("far", TORSO_SHOULDER_FAR), ("near", TORSO_SHOULDER_NEAR)):
+    done = set()
+
+    def limb_chain(side):
         up, fo = "%s_upper_arm" % side, "%s_forearm" % side
-        sh = torso_point(shoulder)
-        _place(canvas, imgs[up], anchor(up), sh, ang[up])
-        elbow = _rot((JOINTS["elbow"][0] * imgs[up].size[0], JOINTS["elbow"][1] * imgs[up].size[1]),
-                     (anchor(up)[0] * imgs[up].size[0], anchor(up)[1] * imgs[up].size[1]), ang[up])
-        _place(canvas, imgs[fo], anchor(fo), (sh[0] + elbow[0], sh[1] + elbow[1]), ang[up] + ang[fo])
-        if side == "far":
-            _place(canvas, imgs["head"], anchor("head"), torso_point(TORSO_NECK), ang["head"])
-    # the near arm last, so it lies over the torso and the head
-    up, fo = "near_upper_arm", "near_forearm"
-    sh = torso_point(TORSO_SHOULDER_NEAR)
-    _place(canvas, imgs[up], anchor(up), sh, ang[up])
-    elbow = _rot((JOINTS["elbow"][0] * imgs[up].size[0], JOINTS["elbow"][1] * imgs[up].size[1]),
-                 (anchor(up)[0] * imgs[up].size[0], anchor(up)[1] * imgs[up].size[1]), ang[up])
-    _place(canvas, imgs[fo], anchor(fo), (sh[0] + elbow[0], sh[1] + elbow[1]), ang[up] + ang[fo])
+        sh = shoulder[side]
+        put(up, sh, ang[up])
+        elbow = _rot(bot[up], top[up], ang[up])
+        put(fo, (sh[0] + elbow[0], sh[1] + elbow[1]), ang[up] + ang[fo])
+        done.update({up, fo})
+
+    for slot in draw:
+        if slot in done:
+            continue
+        if slot in ("near_upper_arm", "far_upper_arm"):
+            limb_chain("near" if slot.startswith("near") else "far")
+        elif slot == "torso":
+            put("torso", torso_mid, ang["torso"])
+        elif slot == "head":
+            put("head", neck, ang["head"])
+        elif slot.endswith("_leg"):
+            side = "near" if slot.startswith("near") else "far"
+            put(slot, hip[side], ang[slot])
+        else:
+            put(slot, neck, ang.get(slot, 0))
+        done.add(slot)
 
     bbox = canvas.getbbox()
     if bbox is None:
         raise SystemExit("assembled nothing")
     fig = canvas.crop(bbox)
-    scale = height_px / fig.size[1]
-    fig = fig.resize((max(1, int(round(fig.size[0] * scale))), height_px), Image.LANCZOS)
-    out = Image.new("RGB", (width, canvas_h), (255, 255, 255))
+    # fit the whole figure inside the frame, whatever the angles did to its box
     sole = int(canvas_h * 0.955)
+    room_h = sole
+    room_w = width - 16
+    scale = min(room_h / fig.size[1], room_w / fig.size[0], height_px / fig.size[1])
+    fig = fig.resize((max(1, int(round(fig.size[0] * scale))), max(1, int(round(fig.size[1] * scale)))),
+                     Image.LANCZOS)
+    if fig.size[1] > room_h or fig.size[0] > room_w:
+        raise SystemExit("figure does not fit the frame after scaling: %dx%d in %dx%d"
+                         % (fig.size[0], fig.size[1], room_w, room_h))
+    out = Image.new("RGB", (width, canvas_h), (255, 255, 255))
     out.paste(fig, ((width - fig.size[0]) // 2, sole - fig.size[1]), fig)
+    out.info["figure_px"] = fig.size
+    out.info["scale"] = scale
+    out.info["canvas"] = (width, canvas_h)
     return out
 
 
@@ -351,8 +425,9 @@ def cmd_assemble(a):
         raise SystemExit("pose %r is not in %s (has %s)" % (a.pose, pose_file, ", ".join(poses)))
     img = assemble(parts_dir, a.pose, poses, a.figure_height, a.width, a.height)
     img.save(a.out)
-    print("wrote %s  %dx%d  pose %s  parts %s"
-          % (a.out, img.size[0], img.size[1], a.pose, parts_dir.name))
+    print("wrote %s  canvas %dx%d  figure %dx%d px  pose %s  parts %s"
+          % (a.out, img.size[0], img.size[1], img.info["figure_px"][0],
+             img.info["figure_px"][1], a.pose, parts_dir.name))
 
 
 def main():
