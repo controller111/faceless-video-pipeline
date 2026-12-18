@@ -109,38 +109,53 @@ def load_card(path: Path):
     return rgb.astype(np.uint8), mask, mode
 
 
-def pieces(mask: np.ndarray, gap: int = 2, min_area: int = 200):
-    """Connected pieces of a card, specks dropped, accidental splits merged back."""
-    grown = ndi.binary_dilation(mask, np.ones((gap * 2 + 1, gap * 2 + 1)))
-    lab, n = ndi.label(grown)
-    boxes = []
+def pieces(mask: np.ndarray, gap: int = 3, min_area: int = 200):
+    """Connected pieces of a card: specks dropped, and only genuine fragments reunited.
+
+    Pieces are labelled on the ink itself, with no dilation, because real cards put pieces
+    close together and a dilated label welds neighbours into one blob. A small piece is
+    folded into a bigger one only when it actually sits within `gap` pixels of it and is
+    under a quarter of its size, which is what a piece split by a stray line looks like.
+    Two big pieces that merely have overlapping boxes are never merged.
+    """
+    lab, n = ndi.label(mask)
+    comps = []
     for i in range(1, n + 1):
-        sel = (lab == i) & mask
-        if sel.sum() < min_area:
+        sel = lab == i
+        area = int(sel.sum())
+        if area < min_area:
             continue
         ys, xs = np.where(sel)
-        boxes.append([xs.min(), ys.min(), xs.max() + 1, ys.max() + 1, int(sel.sum())])
-    # two boxes whose grown regions are one component are already one piece; this second
-    # pass only merges boxes that overlap outright, which a clean card never has
-    merged = True
-    while merged:
+        comps.append({"box": [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1],
+                      "area": area, "sel": sel})
+    comps.sort(key=lambda c: -c["area"])
+    kept = []
+    for c in comps:
         merged = False
-        for i in range(len(boxes)):
-            for j in range(i + 1, len(boxes)):
-                a, b = boxes[i], boxes[j]
-                if a[0] <= b[2] and b[0] <= a[2] and a[1] <= b[3] and b[1] <= a[3]:
-                    boxes[i] = [min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]),
-                                max(a[3], b[3]), a[4] + b[4]]
-                    boxes.pop(j)
-                    merged = True
-                    break
-            if merged:
+        for k in kept:
+            if c["area"] >= 0.25 * k["area"]:
+                continue
+            grown = ndi.binary_dilation(c["sel"], np.ones((gap * 2 + 1, gap * 2 + 1)))
+            if (grown & k["sel"]).any():
+                k["sel"] = k["sel"] | c["sel"]
+                k["area"] += c["area"]
+                ys, xs = np.where(k["sel"])
+                k["box"] = [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1]
+                merged = True
                 break
-    return boxes
+        if not merged:
+            kept.append(c)
+    return [[c["box"][0], c["box"][1], c["box"][2], c["box"][3], c["area"]] for c in kept]
 
 
 def name_pieces(boxes):
-    """Assign the eight slots from area and shape. Returns (names, notes, problems)."""
+    """Assign the eight slots from the card's own layout, with area and shape as checks.
+
+    The first version of this sorted by shape alone (legs = longest, forearms = narrowest).
+    That was wrong on real art: a leg carries the shorts, the knee, the sock and the shoe, so
+    its box is nearly square, while a sleeve is a short tube. The layout is what actually
+    separates them, so layout leads and shape only confirms.
+    """
     notes, problems = [], []
     if len(boxes) != 8:
         problems.append("card resolved into %d pieces, not 8" % len(boxes))
@@ -152,46 +167,59 @@ def name_pieces(boxes):
     def h(b):
         return b[3] - b[1]
 
-    def ratio(b):
-        return h(b) / max(1.0, w(b))
+    def yc(b):
+        return (b[1] + b[3]) / 2.0
 
     names = {}
     rest = list(boxes)
     torso = max(rest, key=lambda b: b[4])
     names["torso"] = torso
     rest.remove(torso)
-    notes.append("torso = largest piece, area %d" % torso[4])
+    second = max(rest, key=lambda b: b[4])
+    if second[4] > 0.95 * torso[4]:
+        problems.append("no single largest piece: %d and %d px are within 5%%"
+                        % (torso[4], second[4]))
+    notes.append("torso = largest piece, area %d, box %s" % (torso[4], [int(v) for v in torso[:4]]))
 
-    by_ratio = sorted(rest, key=ratio, reverse=True)
-    legs, rest = by_ratio[:2], by_ratio[2:]
-    if min(ratio(b) for b in legs) < 1.8:
-        problems.append("the two longest pieces are not leg-shaped (h/w %.2f, %.2f)"
-                        % (ratio(legs[0]), ratio(legs[1])))
-    legs = sorted(legs, key=lambda b: b[0])
-    names["near_leg"], names["far_leg"] = legs[0], legs[1]
-    notes.append("legs = the two longest pieces, h/w %.2f and %.2f" % (ratio(legs[0]), ratio(legs[1])))
-
-    head = max(rest, key=lambda b: b[4])
+    # the head is the topmost substantial piece
+    substantial = [b for b in rest if b[4] >= 0.15 * torso[4]]
+    head = min(substantial or rest, key=lambda b: b[1])
     rest.remove(head)
-    if not 0.55 <= w(head) / max(1.0, h(head)) <= 1.7:
-        problems.append("the largest remaining piece is not head-shaped (w/h %.2f)"
-                        % (w(head) / max(1.0, h(head))))
     names["head"] = head
-    notes.append("head = largest of the pieces left after the torso, w/h %.2f"
-                 % (w(head) / max(1.0, h(head))))
+    if not 0.5 <= w(head) / max(1.0, h(head)) <= 1.7:
+        problems.append("topmost piece is not head-shaped (w/h %.2f)" % (w(head) / max(1.0, h(head))))
+    if head[1] > torso[1] + 0.3 * h(torso):
+        problems.append("topmost piece starts well below the torso's top; layout not as expected")
+    notes.append("head = topmost piece above 15%% of the torso's area, box %s, w/h %.2f"
+                 % ([int(v) for v in head[:4]], w(head) / max(1.0, h(head))))
 
-    arms = sorted(rest, key=ratio, reverse=True)
-    fores, uppers = arms[:2], arms[2:]
-    if np.mean([ratio(b) for b in fores]) < 1.25 * np.mean([ratio(b) for b in uppers]):
-        problems.append("upper arms and forearms do not separate by shape (h/w %.2f/%.2f vs %.2f/%.2f)"
-                        % (ratio(fores[0]), ratio(fores[1]), ratio(uppers[0]), ratio(uppers[1])))
-    fores = sorted(fores, key=lambda b: -b[4])
+    # the legs are the two lowest pieces
+    lowest = sorted(rest, key=lambda b: -b[3])[:2]
+    for b in lowest:
+        rest.remove(b)
+    if min(b[3] for b in lowest) < torso[3]:
+        problems.append("the two lowest pieces do not reach below the torso")
+    lowest = sorted(lowest, key=lambda b: b[0])
+    names["near_leg"], names["far_leg"] = lowest[0], lowest[1]
+    notes.append("legs = the two pieces reaching lowest, boxes %s and %s, areas %d and %d"
+                 % ([int(v) for v in lowest[0][:4]], [int(v) for v in lowest[1][:4]],
+                    lowest[0][4], lowest[1][4]))
+
+    # the four left are arms: the higher pair is the upper arms, the lower pair the forearms
+    arms = sorted(rest, key=yc)
+    uppers, fores = arms[:2], arms[2:]
+    if abs(yc(uppers[1]) - yc(fores[0])) < 0.10 * (yc(arms[-1]) - yc(arms[0]) or 1):
+        problems.append("upper arms and forearms sit at the same height; cannot tell them apart")
     uppers = sorted(uppers, key=lambda b: -b[4])
-    names["near_forearm"], names["far_forearm"] = fores
+    fores = sorted(fores, key=lambda b: -b[4])
     names["near_upper_arm"], names["far_upper_arm"] = uppers
-    notes.append("forearms = the longer, narrower pair; near = the larger of each pair "
-                 "(forearm areas %d/%d, upper arm areas %d/%d)"
-                 % (fores[0][4], fores[1][4], uppers[0][4], uppers[1][4]))
+    names["near_forearm"], names["far_forearm"] = fores
+    if min(b[4] for b in lowest) < 1.3 * max(b[4] for b in arms):
+        problems.append("a leg is not clearly bigger than an arm (legs %d/%d, arms %d/%d)"
+                        % (lowest[0][4], lowest[1][4], uppers[0][4], fores[0][4]))
+    notes.append("arms = the four pieces left; the higher pair are upper arms (areas %d/%d), "
+                 "the lower pair forearms (areas %d/%d); near = the larger of each pair"
+                 % (uppers[0][4], uppers[1][4], fores[0][4], fores[1][4]))
     return names, notes, problems
 
 
@@ -315,6 +343,34 @@ def _span_at(img, frac_y):
     return float(xs.min()), float(xs.max()), float(y)
 
 
+def _chin(img):
+    """The lowest point of skin on a head piece: where the neck goes, not the hair's tips."""
+    a = np.asarray(img).astype(int)
+    r, g, b, al = a[:, :, 0], a[:, :, 1], a[:, :, 2], a[:, :, 3]
+    skin = (r > 200) & (g > 150) & (r - b > 25) & (r - b < 110) & (r - g < 60) & (al > 40)
+    ys, xs = np.where(skin)
+    if len(ys) == 0:
+        return _band_centre(img, 0.04, top=False)
+    y0 = int(ys.max())
+    band = ys >= y0 - 3
+    return (float(xs[band].mean()), float(y0))
+
+
+def _collar(img):
+    """Bottom centre of the torso's own neck opening: the largest hole in the piece."""
+    m = _mask(img)
+    holes = ndi.binary_fill_holes(m) & ~m
+    lab, n = ndi.label(holes)
+    if n == 0:
+        return _band_centre(img, 0.04, top=True)
+    sizes = ndi.sum(holes, lab, range(1, n + 1))
+    i = int(np.argmax(sizes)) + 1
+    ys, xs = np.where(lab == i)
+    y0 = int(ys.max())
+    band = ys >= y0 - 3
+    return (float(xs[band].mean()), float(y0))
+
+
 def _rot(p, anchor, angle):
     """Where a point of a piece lands after that piece turns about its anchor."""
     rad = np.deg2rad(angle)
@@ -360,10 +416,10 @@ def pose_figure(parts_dir: Path, pose_name: str, poses: dict):
     hip_span = _span_at(imgs["torso"], 0.97)
     hip = {"near": torso_pt((hip_span[0] + (hip_span[1] - hip_span[0]) * 0.30, hip_span[2])),
            "far": torso_pt((hip_span[0] + (hip_span[1] - hip_span[0]) * 0.70, hip_span[2]))}
-    neck = torso_pt(top["torso"])
+    neck = torso_pt(_collar(imgs["torso"]))
 
     def put(slot, target, angle):
-        _place(canvas, imgs[slot], top[slot] if slot != "head" else bot[slot], target, angle)
+        _place(canvas, imgs[slot], top[slot] if slot != "head" else _chin(imgs["head"]), target, angle)
 
     done = set()
 
