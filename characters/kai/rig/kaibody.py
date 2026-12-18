@@ -11,6 +11,8 @@ Usage as a library:
 """
 from __future__ import annotations
 import numpy as np
+from pathlib import Path
+
 from PIL import Image
 from scipy import ndimage as ndi
 
@@ -129,6 +131,185 @@ class Parts:
         self.mouth_closed = _cut(frgb, mouths[0], pad=3)
         self.mouth_mid = _cut(frgb, mouths[max(0, len(mouths) // 2 - 2)], pad=3)
         self.mouth_open = _cut(frgb, max(mouths, key=lambda b: (b[2] - b[0]) * (b[3] - b[1])), pad=3)
+
+
+
+class FaceSheet:
+    """The eyes, lids, brows and mouths of one character, cut from the face sheet.
+
+    Nothing here is redrawn: each state is a connected region of the drawing.
+    """
+
+    def __init__(self, face_path):
+        rgb = np.asarray(Image.open(face_path).convert("RGB"))
+        rows = _rows(_components(rgb, min_area=150))
+        if len(rows) < 3:
+            raise RuntimeError("face sheet did not resolve into eyes, brows and mouths")
+        eyes = sorted(rows[0], key=lambda b: b[0])
+        self.eye_open = _cut(rgb, (eyes[0][0], min(eyes[0][1], eyes[1][1]),
+                                   eyes[1][2], max(eyes[0][3], eyes[1][3])), pad=3)
+        # Closed lids are drawn as single wide, flat arcs: pick the flat ones out.
+        flat = [b for b in eyes if (b[3] - b[1]) < 0.55 * (b[2] - b[0])]
+        self.lids = [_cut(rgb, b, pad=3) for b in sorted(flat, key=lambda b: b[0])]
+        self.mouths = [_cut(rgb, b, pad=3) for b in sorted(rows[-1], key=lambda b: b[0])]
+        if not self.lids:
+            raise RuntimeError("face sheet has no closed-lid arcs")
+        if not self.mouths:
+            raise RuntimeError("face sheet has no mouths")
+
+
+class Figure:
+    """A whole standing drawing, used as one sprite so nothing can float or gap.
+
+    The drawing is the character: only the eyes and the mouth are ever swapped,
+    and only for a blink or for a talking mouth. Every other pixel is his, and the
+    skin under a swapped feature is continued from the skin around it, so no patch
+    shows.
+    """
+
+    def __init__(self, reference_path, face_path, height_px=1400,
+                 eyes=None, mouth=None, boxes_path=None):
+        if eyes is None or mouth is None:
+            if boxes_path is None:
+                boxes_path = Path(reference_path).resolve().parent / "face_boxes.json"
+            boxes_path = Path(boxes_path)
+            if boxes_path.exists():
+                import json
+                cfg = json.loads(boxes_path.read_text())
+                eyes = eyes or cfg["eyes"]
+                mouth = mouth or cfg["mouth"]
+        ref = Image.open(reference_path).convert("RGB")
+        rgb = np.asarray(ref)
+        ink = rgb.min(axis=2) < INK_MIN
+        ys, xs = np.where(ink)
+        x0, y0, x1, y1 = xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
+        crop = np.asarray(ref.crop((x0, y0, x1, y1)))
+        m = crop.min(axis=2) < INK_MIN
+        m = ndi.binary_fill_holes(ndi.binary_closing(m, np.ones((5, 5))))
+        self.silhouette = m
+        self.src = crop
+        self.head_h = int(round(crop.shape[0] * 0.265))
+        if not eyes or not mouth:
+            det_eyes, det_mouth = self._detect(crop, m)
+            eyes = eyes or det_eyes
+            mouth = mouth or det_mouth
+        self.eye_boxes = [tuple(int(v) for v in b) for b in eyes]
+        self.mouth_box = tuple(int(v) for v in mouth)
+        self.face = FaceSheet(face_path)
+        self.H = float(height_px)
+        self.scale = self.H / crop.shape[0]
+
+    # -- geometry ---------------------------------------------------------
+    def _detect(self, rgb, sil):
+        """Two eyes and a mouth, found by colour inside the drawing."""
+        h, w = rgb.shape[:2]
+        R, G, B = rgb[:, :, 0].astype(int), rgb[:, :, 1].astype(int), rgb[:, :, 2].astype(int)
+        head = np.zeros((h, w), bool)
+        head[int(self.head_h * 0.25): int(self.head_h * 0.85), :] = True
+        # the white of the eye: bright, inside the face, with the skin around it
+        white = (rgb.min(axis=2) >= 228) & sil & head
+        white = ndi.binary_opening(white, np.ones((3, 3)))
+        lab, n = ndi.label(ndi.binary_dilation(white, np.ones((7, 7))))
+        cand = []
+        for i in range(1, n + 1):
+            sel = (lab == i) & white
+            if sel.sum() < 50:
+                continue
+            ys, xs = np.where(sel)
+            bw, bh = xs.max() - xs.min() + 1, ys.max() - ys.min() + 1
+            if bw > 0.22 * rgb.shape[1] or bh > 0.18 * self.head_h:
+                continue
+            cand.append((xs.min(), ys.min(), xs.max() + 1, ys.max() + 1))
+        if len(cand) < 2:
+            raise RuntimeError("could not find two eyes in the reference drawing; "
+                               "pass --eye-box x0,y0,x1,y1 (repeatable)")
+        cand = sorted(cand, key=lambda b: b[0])
+        cand.sort(key=lambda b: -((b[2] - b[0]) * (b[3] - b[1])))
+        two = sorted(cand[:2], key=lambda b: b[0])
+        eyes = [(b[0] - 4, b[1] - 4, b[2] + 4, b[3] + 5) for b in two]
+        pink = (R > 150) & (R - G > 55) & (B > 85) & (B < 205) & sil
+        pink[: int(self.head_h * 0.62), :] = False
+        pink[self.head_h:, :] = False
+        lab2, n2 = ndi.label(pink)
+        best, area = None, 0
+        for i in range(1, n2 + 1):
+            sel = lab2 == i
+            if sel.sum() > area:
+                ys, xs = np.where(sel)
+                best = (xs.min(), ys.min(), xs.max() + 1, ys.max() + 1)
+                area = int(sel.sum())
+        if best is None or area < 120:
+            raise RuntimeError("could not find the mouth in the reference drawing; "
+                               "pass --mouth-box x0,y0,x1,y1")
+        mouth = (best[0] - 4, best[1] - 4, best[2] + 4, best[3] + 4)
+        return eyes, mouth
+
+    # -- skin -------------------------------------------------------------
+    @staticmethod
+    def _is_skin(sub):
+        R, G, B = sub[:, :, 0], sub[:, :, 1], sub[:, :, 2]
+        return (R > 205) & (G > 165) & (R - B > 18) & (R - B < 100) & (R - G < 50)
+
+    def _cover(self, img, box, ring=9, feather=3.5):
+        """Carry the drawing's own skin across a feature that is being swapped.
+
+        The skin in a ring around the feature is fitted with a smooth plane and
+        that plane fills the feature, under an elliptical mask that fades into the
+        drawing. Nothing is invented but the shading, and it comes from the skin
+        that is already there.
+        """
+        x0, y0 = max(0, box[0] - ring), max(0, box[1] - ring)
+        x1 = min(self.src.shape[1], box[2] + ring)
+        y1 = min(self.src.shape[0], box[3] + ring)
+        sub = self.src[y0:y1, x0:x1].astype(np.float64)
+        h, w = sub.shape[:2]
+        inner = (box[0] - x0, box[1] - y0, box[2] - x0, box[3] - y0)
+        ys, xs = np.mgrid[0:h, 0:w]
+        cx, cy = (inner[0] + inner[2]) / 2.0, (inner[1] + inner[3]) / 2.0
+        rx, ry = max(1.0, (inner[2] - inner[0]) / 2.0), max(1.0, (inner[3] - inner[1]) / 2.0)
+        inside = ((xs - cx) / rx) ** 2 + ((ys - cy) / ry) ** 2 <= 1.0
+        skin = self._is_skin(sub) & ~ndi.binary_dilation(inside, np.ones((5, 5)))
+        out = sub.copy()
+        if skin.sum() >= 20:
+            A = np.stack([np.ones(skin.sum()), xs[skin], ys[skin]], axis=1)
+            flat = np.stack([np.ones(h * w), xs.ravel(), ys.ravel()], axis=1)
+            for c in range(3):
+                coef, *_ = np.linalg.lstsq(A, sub[:, :, c][skin], rcond=None)
+                out[:, :, c] = (flat @ coef).reshape(h, w)
+        from PIL import ImageDraw, ImageFilter
+        patch = Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))
+        mask = Image.new("L", (w, h), 0)
+        d = ImageDraw.Draw(mask)
+        rad = max(2, int(min(inner[2] - inner[0], inner[3] - inner[1]) * 0.35))
+        d.rounded_rectangle([inner[0], inner[1], inner[2], inner[3]], radius=rad, fill=255)
+        mask = mask.filter(ImageFilter.GaussianBlur(feather))
+        img.paste(patch, (x0, y0), mask)
+
+    def _put(self, img, piece, centre, width):
+        scale = width / piece.size[0]
+        p = piece.resize((max(1, int(round(piece.size[0] * scale))),
+                          max(1, int(round(piece.size[1] * scale)))), Image.LANCZOS)
+        img.alpha_composite(p, (int(centre[0] - p.size[0] / 2), int(centre[1] - p.size[1] / 2)))
+
+    # -- the frame --------------------------------------------------------
+    def face_state(self, blink=False, mouth="open"):
+        """The whole drawing at its native size, with the face set for this frame."""
+        img = Image.fromarray(np.dstack([self.src, (self.silhouette * 255).astype(np.uint8)]), "RGBA")
+        mb = self.mouth_box
+        if mouth != "open":
+            self._cover(img, mb, ring=10, feather=3.5)
+            piece = self.face.mouths[2] if mouth == "closed" else self.face.mouths[4]
+            frac = 0.58 if mouth == "closed" else 0.74
+            self._put(img, piece, ((mb[0] + mb[2]) / 2.0, (mb[1] + mb[3]) / 2.0),
+                      (mb[2] - mb[0]) * frac)
+        if blink:
+            for b in self.eye_boxes:
+                self._cover(img, b, ring=9, feather=3.0)
+            lid = self.face.lids[0]
+            for b in self.eye_boxes:
+                ew = b[2] - b[0]
+                self._put(img, lid, ((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0 + ew * 0.02), ew * 0.98)
+        return img
 
 
 def _fit(img: Image.Image, w=None, h=None) -> Image.Image:
