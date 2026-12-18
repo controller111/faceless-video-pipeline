@@ -43,6 +43,21 @@ If any of that fails, the cutter writes the folder anyway, marks `resolved: fals
 manifest, prints the reason, and exits 3. It never invents a name. The assembler refuses
 an unresolved manifest unless you pass `--force`.
 
+## A card carries its own pose
+
+Each card is one drawn pose, so `cut --pose seated` records the pose in the manifest and
+`assemble` uses it by default. Pieces are placed at their joints and are **never rotated**:
+the sleeve's own angle is the pose, and only the joint placement is the assembler's. A card
+whose legs are drawn bent is a seated card and assembles as seated. Angles still exist in
+poses.json for a deliberate retake; they default to zero.
+
+Joints are measured on the pieces: the head joins at the torso's neck opening (the hole
+nearest the torso's top and closest to its centre, never the biggest hole, since a hood
+cavity is bigger than a neck), falling back to the largest patch of neck skin when the
+collar is drawn open; the head's own anchor is its chin, the lowest skin on the piece; arms
+join at the torso's silhouette edge, the forearm at the upper arm's own lower end; legs join
+at the torso's bottom edge.
+
 ## Assemble a still
 
     python3 rig/partcard.py assemble --parts characters/kai/parts/<card> --pose stand --out still.png

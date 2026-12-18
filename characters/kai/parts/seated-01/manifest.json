@@ -1,0 +1,110 @@
+{
+ "character": "kai",
+ "card": "/downloads/1000273117-a24c1f96-dbe3e90a.jpg",
+ "card_sha256": "a24c1f96a0372b142c02bdff1a8fa748a972b6f4ddda1e08b6daa78a66c2b2f5",
+ "card_size": [
+  2048,
+  1152
+ ],
+ "background": "white",
+ "pieces_found": 8,
+ "card_pose": "seated",
+ "resolved": true,
+ "problems": [],
+ "how_names_were_chosen": [
+  "torso = largest piece, area 80684, box [906, 113, 1147, 535]",
+  "head = topmost piece above 15% of the torso's area, box [488, 9, 800, 294], w/h 1.09",
+  "legs = the two pieces reaching lowest, boxes [736, 795, 1095, 1145] and [1129, 795, 1487, 1144], areas 43468 and 43385",
+  "arms = the four pieces left; the higher pair are upper arms (areas 17526/17022), the lower pair forearms (areas 14185/13774); near = the larger of each pair"
+ ],
+ "parts": {
+  "head": {
+   "box": [
+    488,
+    9,
+    800,
+    294
+   ],
+   "area": 54024,
+   "w": 312,
+   "h": 285
+  },
+  "torso": {
+   "box": [
+    906,
+    113,
+    1147,
+    535
+   ],
+   "area": 80684,
+   "w": 241,
+   "h": 422
+  },
+  "near_upper_arm": {
+   "box": [
+    1439,
+    336,
+    1584,
+    556
+   ],
+   "area": 17526,
+   "w": 145,
+   "h": 220
+  },
+  "near_forearm": {
+   "box": [
+    609,
+    548,
+    808,
+    759
+   ],
+   "area": 14185,
+   "w": 199,
+   "h": 211
+  },
+  "far_upper_arm": {
+   "box": [
+    461,
+    342,
+    593,
+    561
+   ],
+   "area": 17022,
+   "w": 132,
+   "h": 219
+  },
+  "far_forearm": {
+   "box": [
+    1235,
+    548,
+    1434,
+    759
+   ],
+   "area": 13774,
+   "w": 199,
+   "h": 211
+  },
+  "near_leg": {
+   "box": [
+    736,
+    795,
+    1095,
+    1145
+   ],
+   "area": 43468,
+   "w": 359,
+   "h": 350
+  },
+  "far_leg": {
+   "box": [
+    1129,
+    795,
+    1487,
+    1144
+   ],
+   "area": 43385,
+   "w": 358,
+   "h": 349
+  }
+ }
+}

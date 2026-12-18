@@ -71,22 +71,20 @@ DEFAULT_DRAW = ["far_leg", "far_upper_arm", "far_forearm", "near_leg",
                "torso", "head", "near_upper_arm", "near_forearm"]
 
 DEFAULT_POSES = {
-    "stand": {"torso": 0, "head": 0, "near_upper_arm": 6, "near_forearm": 4,
-              "far_upper_arm": -5, "far_forearm": 3, "near_leg": 0, "far_leg": 0,
+    # A card is drawn in its own pose. The pieces are placed at their joints and are never
+    # rotated: the sleeve's own angle is the pose, and only the joint placement is ours.
+    # Angles stay in the file for a deliberate retake, and they default to zero.
+    "stand": {"torso": 0, "head": 0, "near_upper_arm": 0, "near_forearm": 0,
+              "far_upper_arm": 0, "far_forearm": 0, "near_leg": 0, "far_leg": 0,
               "draw": ["far_leg", "near_leg", "far_upper_arm", "far_forearm",
                        "near_upper_arm", "near_forearm", "torso", "head"]},
-    "point": {"torso": 0, "head": -3, "near_upper_arm": -105, "near_forearm": -8,
-              "far_upper_arm": 6, "far_forearm": 4, "near_leg": 0, "far_leg": 0,
-              "draw": DEFAULT_DRAW},
-    "wave": {"torso": 0, "head": 2, "near_upper_arm": -140, "near_forearm": -25,
-             "far_upper_arm": -5, "far_forearm": 3, "near_leg": 0, "far_leg": 0,
-             "draw": DEFAULT_DRAW},
-    "walk_a": {"torso": 0, "head": 0, "near_upper_arm": 22, "near_forearm": 8,
-               "far_upper_arm": -22, "far_forearm": 6, "near_leg": -16, "far_leg": 16,
-               "draw": DEFAULT_DRAW},
-    "walk_b": {"torso": 0, "head": 0, "near_upper_arm": -22, "near_forearm": 6,
-               "far_upper_arm": 22, "far_forearm": 8, "near_leg": 16, "far_leg": -16,
-               "draw": DEFAULT_DRAW},
+    "seated": {"torso": 0, "head": 0, "near_upper_arm": 0, "near_forearm": 0,
+               "far_upper_arm": 0, "far_forearm": 0, "near_leg": 0, "far_leg": 0,
+               "draw": ["far_leg", "near_leg", "far_upper_arm", "far_forearm",
+                        "near_upper_arm", "near_forearm", "torso", "head"]},
+    "arms_front": {"torso": 0, "head": 0, "near_upper_arm": 0, "near_forearm": 0,
+                   "far_upper_arm": 0, "far_forearm": 0, "near_leg": 0, "far_leg": 0,
+                   "draw": DEFAULT_DRAW},
 }
 
 
@@ -223,7 +221,7 @@ def name_pieces(boxes):
     return names, notes, problems
 
 
-def write_parts(card_path: Path, out_dir: Path, character: str):
+def write_parts(card_path: Path, out_dir: Path, character: str, card_pose: str = "unknown"):
     rgb, mask, mode = load_card(card_path)
     H, W = mask.shape
     boxes = pieces(mask)
@@ -275,6 +273,7 @@ def write_parts(card_path: Path, out_dir: Path, character: str):
         "card_size": [int(W), int(H)],
         "background": mode,
         "pieces_found": len(boxes),
+        "card_pose": card_pose,
         "resolved": not problems,
         "problems": problems,
         "how_names_were_chosen": notes,
@@ -289,7 +288,7 @@ def cmd_cut(a):
     if not card.exists():
         raise SystemExit("no such card: %s" % card)
     out_dir = Path(a.out) if a.out else REPO / "characters" / a.character / "parts" / card.stem
-    manifest, out_dir = write_parts(card, out_dir, a.character)
+    manifest, out_dir = write_parts(card, out_dir, a.character, a.pose)
     print("card %s  %dx%d  background %s  pieces %d  resolved %s"
           % (card.name, manifest["card_size"][0], manifest["card_size"][1],
              manifest["background"], manifest["pieces_found"], manifest["resolved"]))
@@ -357,18 +356,54 @@ def _chin(img):
 
 
 def _collar(img):
-    """Bottom centre of the torso's own neck opening: the largest hole in the piece."""
+    """Where the head joins the torso.
+
+    First the torso's neck opening: a hole near its top edge, never the largest hole, because a
+    hooded torso has a hood cavity bigger than the neck, and among those near the top the one
+    closest to the horizontal centre. When the collar is drawn open so no hole exists, the neck
+    itself is the anchor: the largest patch of skin in the top of the torso. Failing both, the
+    torso's own top centre.
+    """
     m = _mask(img)
+    ys_all, xs_all = np.where(m)
+    r0, r1 = int(ys_all.min()), int(ys_all.max())
+    cx = (xs_all.min() + xs_all.max()) / 2.0
     holes = ndi.binary_fill_holes(m) & ~m
     lab, n = ndi.label(holes)
-    if n == 0:
-        return _band_centre(img, 0.04, top=True)
-    sizes = ndi.sum(holes, lab, range(1, n + 1))
-    i = int(np.argmax(sizes)) + 1
-    ys, xs = np.where(lab == i)
-    y0 = int(ys.max())
-    band = ys >= y0 - 3
-    return (float(xs[band].mean()), float(y0))
+    best = None
+    for i in range(1, n + 1):
+        ys, xs = np.where(lab == i)
+        if len(ys) < 150:
+            continue
+        if ys.min() > r0 + 0.35 * (r1 - r0):
+            continue
+        key = (ys.min() - r0, abs(xs.mean() - cx))
+        if best is None or key < best[0]:
+            best = (key, ys, xs)
+    if best is not None:
+        ys, xs = best[1], best[2]
+        y0 = int(ys.max())
+        band = ys >= y0 - 3
+        return (float(xs[band].mean()), float(y0))
+
+    a = np.asarray(img).astype(int)
+    r, g, b, al = a[:, :, 0], a[:, :, 1], a[:, :, 2], a[:, :, 3]
+    skin = (r > 200) & (g > 150) & (r - b > 25) & (r - b < 110) & (r - g < 60) & (al > 40)
+    top = np.zeros_like(skin)
+    top[r0:r0 + int(0.4 * (r1 - r0))] = skin[r0:r0 + int(0.4 * (r1 - r0))]
+    slab, sn = ndi.label(top)
+    cand = []
+    for i in range(1, sn + 1):
+        ys, xs = np.where(slab == i)
+        if len(ys) < 60:
+            continue
+        cand.append((len(ys), ys, xs))
+    if cand:
+        _, ys, xs = max(cand, key=lambda c: c[0])
+        y0 = int(ys.max())
+        band = ys >= y0 - 3
+        return (float(xs[band].mean()), float(y0))
+    return _band_centre(img, 0.04, top=True)
 
 
 def _rot(p, anchor, angle):
@@ -486,6 +521,12 @@ def cmd_assemble(a):
         pose_file.parent.mkdir(parents=True, exist_ok=True)
         pose_file.write_text(json.dumps(DEFAULT_POSES, indent=1))
     poses = json.loads(pose_file.read_text())
+    man = json.loads((parts_dir / "manifest.json").read_text())
+    if a.pose is None:
+        a.pose = man.get("card_pose", "stand")
+        if a.pose not in poses:
+            poses[a.pose] = dict(poses["stand"])
+            print("card pose %r is not in %s; using the stand draw order" % (a.pose, pose_file))
     if a.pose not in poses:
         raise SystemExit("pose %r is not in %s (has %s)" % (a.pose, pose_file, ", ".join(poses)))
 
@@ -515,11 +556,13 @@ def main():
     c.add_argument("--card", required=True)
     c.add_argument("--character", required=True, help="kai, mira, lina ...")
     c.add_argument("--out", default=None, help="default characters/<character>/parts/<card stem>")
+    c.add_argument("--pose", default="unknown",
+                   help="the pose this card was drawn in, stored in the manifest (seated, stand ...)")
     c.set_defaults(func=cmd_cut)
 
     s = sub.add_parser("assemble", help="place the eight parts in a named pose and render a still")
     s.add_argument("--parts", required=True, help="characters/<character>/parts/<card>")
-    s.add_argument("--pose", default="stand")
+    s.add_argument("--pose", default=None, help="default: the pose stored in the card's manifest")
     s.add_argument("--out", required=True)
     s.add_argument("--width", type=int, default=942)
     s.add_argument("--height", type=int, default=1672)
