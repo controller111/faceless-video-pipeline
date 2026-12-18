@@ -51,6 +51,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--parts", default=str(SRC / "parts_sheet_v3.png"))
     ap.add_argument("--face", default=str(SRC / "face_sheet_v3.png"))
+    ap.add_argument("--reference", default=str(SRC / "reference.png"),
+                    help="full-body drawing the head is taken from, hair included")
     ap.add_argument("--audio", default=None, help="line to mime; the mouth follows its loudness")
     ap.add_argument("--out", default="kai_intro.mp4")
     ap.add_argument("--frames-dir", default=str(Path(tempfile.gettempdir()) / "kai_frames"))
@@ -63,7 +65,7 @@ def main():
     ap.add_argument("--figure-height", type=int, default=1180)
     a = ap.parse_args()
 
-    parts = Parts(a.parts, a.face)
+    parts = Parts(a.parts, a.face, a.reference)
     body = Body(parts, height_px=a.figure_height)
 
     walk_n = int(round(a.walk_seconds * a.fps))

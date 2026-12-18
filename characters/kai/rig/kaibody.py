@@ -63,7 +63,7 @@ def _cut(rgb, box, pad=2):
 class Parts:
     """The pieces of one character, cut out of his parts sheet and face sheet."""
 
-    def __init__(self, parts_path, face_path):
+    def __init__(self, parts_path, face_path, reference_path=None):
         rgb = np.asarray(Image.open(parts_path).convert("RGB"))
         rows = _rows(_components(rgb))
         if len(rows) < 4:
@@ -84,6 +84,29 @@ class Parts:
         legs = sorted(r4, key=lambda b: b[0])
         # row four alternates shorts-side, leg-with-shoe, shorts-side, leg-with-shoe
         self.leg = _cut(rgb, legs[1])
+
+        # The head comes off the reference drawing itself, hair included, so the
+        # forehead and temples are never bare skin. Only the eyes and the mouth are
+        # swapped out for the face-sheet states.
+        self.head_ref = None
+        self.eye_box = None
+        self.mouth_box = None
+        if reference_path:
+            ref = Image.open(reference_path).convert("RGB")
+            ra = np.asarray(ref)
+            rm = ra.min(axis=2) < INK_MIN
+            ys, xs = np.where(rm)
+            y0, y1, x0, x1 = ys.min(), ys.max(), xs.min(), xs.max()
+            head_bottom = y0 + int((y1 - y0) * 0.265)
+            head_img = ref.crop((x0, y0, x1 + 1, head_bottom))
+            ha = np.asarray(head_img)
+            hm = (ha.min(axis=2) < INK_MIN)
+            hm = ndi.binary_fill_holes(ndi.binary_closing(hm, np.ones((5, 5))))
+            self.head_ref = Image.fromarray(
+                np.dstack([ha, (hm * 255).astype(np.uint8)]), "RGBA")
+            w, h = self.head_ref.size
+            self.eye_box = (int(w * 0.44), int(h * 0.50), int(w * 0.79), int(h * 0.78))
+            self.mouth_box = (int(w * 0.49), int(h * 0.80), int(w * 0.70), int(h * 0.95))
 
         frgb = np.asarray(Image.open(face_path).convert("RGB"))
         frows = _rows(_components(frgb, min_area=150))
@@ -135,7 +158,31 @@ class Body:
         self.p = parts
         H = float(height_px)
         self.H = H
-        self.head = _fit(parts.head, h=H * self.HEAD_FRAC)
+        if parts.head_ref is not None:
+            self.head = _fit(parts.head_ref, h=H * self.HEAD_FRAC)
+            hw0, hh0 = self.head.size
+            bx = [int(v * hw0) for v in (0.44, 0.79)]
+            by = [int(v * hh0) for v in (0.50, 0.78)]
+            mx = [int(v * hw0) for v in (0.48, 0.72)]
+            my = [int(v * hh0) for v in (0.78, 0.97)]
+            arr = np.asarray(self.head.convert("RGB"))
+            def ring_skin(b):
+                outer = arr[max(0, b[1] - 10):b[3] + 10, max(0, b[0] - 10):b[2] + 10].reshape(-1, 3)
+                inner = arr[b[1]:b[3], b[0]:b[2]].reshape(-1, 3)
+                keep = [p for p in outer if p.min() > 150]
+                return tuple(int(v) for v in np.median(np.array(keep), axis=0)) if keep else (240, 205, 185)
+            self._eye_sprite = self.head.crop((bx[0], by[0], bx[1], by[1])).convert("RGBA")
+            self._mouth_sprite = self.head.crop((mx[0], my[0], mx[1], my[1])).convert("RGBA")
+            base = self.head.copy()
+            from PIL import ImageDraw
+            d = ImageDraw.Draw(base)
+            d.rectangle([bx[0], by[0], bx[1], by[1]], fill=ring_skin((bx[0], by[0], bx[1], by[1])))
+            d.rectangle([mx[0], my[0], mx[1], my[1]], fill=ring_skin((mx[0], my[0], mx[1], my[1])))
+            self.head = base.convert("RGBA")
+            self._face_boxes = (bx, by, mx, my)
+        else:
+            self.head = _fit(parts.head, h=H * self.HEAD_FRAC)
+            self._face_boxes = None
         self.hair = _fit(parts.hair, w=self.head.size[0] * 1.06)
         self.body = _fit(parts.body, h=H * self.TORSO_FRAC)
         self.shorts = _fit(parts.shorts, w=self.body.size[0] * 1.02)
@@ -182,36 +229,55 @@ class Body:
         # legs: rotate about the hip, so the foot travels and lifts
         for sgn, side in ((-1, -1), (1, 1)):
             ang = swing * sgn
-            leg = _rot(self.leg, ang)
+            leg = self.leg.copy()
+            la = np.asarray(leg).copy()
+            la[: int(la.shape[0] * 0.30), :, 3] = 0
+            leg = Image.fromarray(la, "RGBA")
+            leg = _rot(leg, ang)
             px = cx + side * self.leg.size[0] * 0.42 - leg.size[0] / 2
             py = leg_top - (leg.size[1] - leg_h) * 0.55
             canvas.alpha_composite(leg, (int(px), int(py)))
-
-        # arms behind the body, swinging opposite the legs
-        for sgn, side in ((-1, -1), (1, 1)):
-            ang = arm_swing * sgn
-            up = _rot(self.arm_up, ang * 0.9)
-            lo = _rot(self.arm_lo, ang * 1.5)
-            ax = cx + side * (self.body.size[0] * 0.52)
-            ay = torso_top + int(torso_h * 0.03)
-            canvas.alpha_composite(up, (int(ax - up.size[0] / 2), ay))
-            canvas.alpha_composite(lo, (int(ax - lo.size[0] / 2 + ang * 0.6), ay + int(up.size[1] * 0.78)))
 
         body = _rot(self.body, lean * 0.4)
         canvas.alpha_composite(body, (int(cx - body.size[0] / 2), torso_top))
         shorts = _rot(self.shorts, lean * 0.4)
         canvas.alpha_composite(shorts, (int(cx - shorts.size[0] / 2), shorts_top))
 
+        # arms in front of the body, hanging from the shoulder line, swinging opposite the legs
+        for sgn, side in ((-1, -1), (1, 1)):
+            ang = arm_swing * sgn
+            up = _rot(self.arm_up, ang * 0.9)
+            lo = _rot(self.arm_lo, ang * 1.5)
+            ax = cx + side * (self.body.size[0] * 0.455)
+            ay = torso_top + int(torso_h * 0.105)
+            canvas.alpha_composite(up, (int(ax - up.size[0] / 2), ay))
+            canvas.alpha_composite(lo, (int(ax - lo.size[0] / 2 + ang * 0.6), ay + int(up.size[1] * 0.70)))
+
         head = self.head.copy()
-        eyes = self.eyes_closed if blink else self.eyes_open
-        self._paste_centered(head, self.brow, head.size[0] * 0.50, head.size[1] * 0.375)
-        self._paste_centered(head, eyes, head.size[0] * 0.50, head.size[1] * 0.46)
-        m = self.mouths.get(mouth, self.mouths["closed"])
-        self._paste_centered(head, m, head.size[0] * 0.53, head.size[1] * 0.71)
+        if self._face_boxes:
+            bx, by, mx, my = self._face_boxes
+            if blink:
+                eye = _fit(self.p.eye_closed, w=bx[1] - bx[0])
+                self._paste_centered(head, eye, (bx[0] + bx[1]) / 2, (by[0] + by[1]) / 2)
+            else:
+                head.alpha_composite(self._eye_sprite, (bx[0], by[0]))
+            key = "open" if mouth == "open" else mouth
+            if key == "open":
+                head.alpha_composite(self._mouth_sprite, (mx[0], my[0]))
+            else:
+                m = _fit(self.p.mouth_closed if key == "closed" else self.p.mouth_mid,
+                         w=(mx[1] - mx[0]) * 0.8)
+                self._paste_centered(head, m, (mx[0] + mx[1]) / 2, (my[0] + my[1]) / 2 + 2)
+        else:
+            eyes = self.eyes_closed if blink else self.eyes_open
+            self._paste_centered(head, eyes, head.size[0] * 0.50, head.size[1] * 0.46)
+            m = self.mouths.get(mouth, self.mouths["closed"])
+            self._paste_centered(head, m, head.size[0] * 0.53, head.size[1] * 0.71)
         canvas.alpha_composite(head, (int(cx - head.size[0] / 2), head_top))
 
-        hair = _rot(self.hair, lean * 0.5)
-        canvas.alpha_composite(hair, (int(cx - hair.size[0] / 2), head_top - int(hair.size[1] * 0.56)))
+        if not self._face_boxes:
+            hair = _rot(self.hair, lean * 0.5)
+            canvas.alpha_composite(hair, (int(cx - hair.size[0] / 2), head_top - int(hair.size[1] * 0.56)))
 
         bbox = canvas.getbbox()
         return canvas.crop(bbox) if bbox else canvas
