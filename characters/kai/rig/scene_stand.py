@@ -67,14 +67,24 @@ def main():
     ap.add_argument("--eye-box", action="append", default=None,
                     help="x0,y0,x1,y1 in the reference crop; repeat once per eye")
     ap.add_argument("--mouth-box", default=None, help="x0,y0,x1,y1 in the reference crop")
+    ap.add_argument("--mouth-states", default=None,
+                    help="state=piece_index:width_frac pairs, comma separated, e.g. "
+                         "closed=3:0.58,mid=2:0.74,open=6:0.9; 'ref' keeps the drawing's own mouth")
     a = ap.parse_args()
 
     def box(v):
         return tuple(int(x) for x in v.split(",")) if v else None
 
+    pieces = None
+    if a.mouth_states:
+        pieces = {}
+        for part in a.mouth_states.split(","):
+            k, v = part.split("=")
+            k, v = k.strip(), v.strip()
+            pieces[k] = "ref" if v == "ref" else (int(v.split(":")[0]), float(v.split(":")[1]))
     fig = Figure(a.reference, a.face, height_px=a.figure_height,
                  eyes=[box(b) for b in a.eye_box] if a.eye_box else None,
-                 mouth=box(a.mouth_box))
+                 mouth=box(a.mouth_box), mouth_pieces=pieces)
 
     dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
                                 "-of", "default=nw=1:nk=1", str(a.audio)],

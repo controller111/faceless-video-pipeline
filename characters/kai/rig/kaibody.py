@@ -168,7 +168,7 @@ class Figure:
     """
 
     def __init__(self, reference_path, face_path, height_px=1400,
-                 eyes=None, mouth=None, boxes_path=None):
+                 eyes=None, mouth=None, boxes_path=None, mouth_pieces=None):
         if eyes is None or mouth is None:
             if boxes_path is None:
                 boxes_path = Path(reference_path).resolve().parent / "face_boxes.json"
@@ -196,6 +196,9 @@ class Figure:
         self.eye_boxes = [tuple(int(v) for v in b) for b in eyes]
         self.mouth_box = tuple(int(v) for v in mouth)
         self.face = FaceSheet(face_path)
+        # which face-sheet mouth plays each state, and at what width of the mouth box;
+        # "ref" keeps the drawing's own mouth (Kai's reference is already open)
+        self.mouth_pieces = mouth_pieces or {"closed": (2, 0.58), "mid": (4, 0.74), "open": "ref"}
         self.H = float(height_px)
         self.scale = self.H / crop.shape[0]
 
@@ -296,10 +299,11 @@ class Figure:
         """The whole drawing at its native size, with the face set for this frame."""
         img = Image.fromarray(np.dstack([self.src, (self.silhouette * 255).astype(np.uint8)]), "RGBA")
         mb = self.mouth_box
-        if mouth != "open":
+        spec = self.mouth_pieces.get(mouth, "ref")
+        if spec != "ref":
+            idx, frac = spec
             self._cover(img, mb, ring=10, feather=3.5)
-            piece = self.face.mouths[2] if mouth == "closed" else self.face.mouths[4]
-            frac = 0.58 if mouth == "closed" else 0.74
+            piece = self.face.mouths[idx]
             self._put(img, piece, ((mb[0] + mb[2]) / 2.0, (mb[1] + mb[3]) / 2.0),
                       (mb[2] - mb[0]) * frac)
         if blink:

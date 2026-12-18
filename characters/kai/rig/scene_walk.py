@@ -22,18 +22,18 @@ SRC = HERE.parent / "source"
 INK_MIN = 245
 
 
-def phases(sheet_path, count):
+def phases(sheet_path, count, band=(0.22, 0.62)):
     """The drawn phases, in order, each cut out of the sheet."""
     rgb = np.asarray(Image.open(sheet_path).convert("RGB"))
-    ink = rgb.min(axis=2) < INK_MIN
-    ys, xs = np.where(ink)
+    loose = rgb.min(axis=2) < INK_MIN          # every pixel that is drawing
+    strict = rgb.min(axis=2) < 200             # solid drawing, no jpeg haze
+    ys, xs = np.where(loose)
     y0all, y1all = ys.min(), ys.max() + 1
 
-    # The figures are not evenly spaced, and their shoes overlap the next figure's,
-    # so an equal-pitch cut slices shoes in half. Find each figure by its torso,
-    # which is cleanly separated, and cut midway between neighbouring torsos.
-    band = ink[y0all + int((y1all - y0all) * 0.22):y0all + int((y1all - y0all) * 0.62), :]
-    prof = band.sum(axis=0)
+    # The figures are packed, and their arms cross into the next figure's cell, so
+    # find each one by a band that stays clear of the others and cut midway.
+    rows = loose[y0all + int((y1all - y0all) * band[0]):y0all + int((y1all - y0all) * band[1]), :]
+    prof = rows.sum(axis=0)
     runs, start = [], None
     for c, v in enumerate(prof > 0):
         if v and start is None:
@@ -47,30 +47,60 @@ def phases(sheet_path, count):
     if len(runs) != count:
         raise SystemExit("found %d figures on the sheet, expected %d" % (len(runs), count))
     centres = [(a + b) / 2.0 for a, b in runs]
-    cuts = [0.0] + [(centres[k] + centres[k + 1]) / 2.0 for k in range(count - 1)] + [float(rgb.shape[1])]
+    # cut where the sheet is emptiest between two figures, not at the midpoint: a
+    # pointing hand reaches across the midpoint and would be sliced off
+    full = loose.sum(axis=0)
+    cuts = [0.0]
+    for k in range(1, count):
+        lo, hi = int(centres[k - 1] + 60), int(centres[k] - 30)
+        if hi - lo >= 10:
+            j = int(np.argmin(full[lo:hi]))
+            cuts.append(float(lo + j) if full[lo + j] < 60 else (centres[k - 1] + centres[k]) / 2.0)
+        else:
+            cuts.append((centres[k - 1] + centres[k]) / 2.0)
+    cuts.append(float(rgb.shape[1]))
 
     out = []
     for k in range(count):
         cx0, cx1 = int(round(cuts[k])), int(round(cuts[k + 1]))
-        cell = ink[:, cx0:cx1]
-        # the cut can still leave a sliver of the next figure behind: keep the one
-        # body that belongs to this cell and drop everything unconnected to it
-        closed = ndi.binary_closing(cell, np.ones((5, 5)))
-        lab, n_lab = ndi.label(closed)
+        cell = strict[:, cx0:cx1].copy()
+        # a neighbour's hand reaches into this cell and touches ours; erode to break
+        # the bridge, then drop any edge-touching fragment that is not our body
+        e = ndi.binary_erosion(cell, np.ones((3, 3)))
+        el, en = ndi.label(ndi.binary_closing(e, np.ones((3, 3))))
+        if en > 1:
+            esz = ndi.sum(e, el, range(1, en + 1))
+            big = int(np.argmax(esz)) + 1
+            drop = np.zeros_like(cell)
+            for i in range(1, en + 1):
+                if i == big or esz[i - 1] > 0.25 * esz[big - 1]:
+                    continue
+                piece = (el == i)
+                if piece[:, 0].any() or piece[:, -1].any():
+                    drop |= ndi.binary_dilation(piece, np.ones((3, 3)), iterations=3)
+            cell &= ~drop
+        lab, n_lab = ndi.label(ndi.binary_closing(cell, np.ones((3, 3))))
+        if n_lab == 0:
+            raise SystemExit("empty cell %d" % k)
         if n_lab > 1:
-            sizes = ndi.sum(closed, lab, range(1, n_lab + 1))
-            cell = cell & (lab == int(np.argmax(sizes)) + 1)
-        rows = np.where(cell.any(axis=1))[0]
-        cols = np.where(cell.any(axis=0))[0]
-        y0, y1 = rows.min(), rows.max() + 1
-        px0, px1 = cx0 + cols.min(), cx0 + cols.max() + 1
+            # the body this cell is centred on, not the neighbour's arm left behind
+            col = lab[:, cell.shape[1] // 2]
+            col = col[col > 0]
+            keep = int(np.bincount(col).argmax()) if len(col) else \
+                   int(np.argmax(ndi.sum(cell, lab, range(1, n_lab + 1)))) + 1
+        else:
+            keep = 1
+        body = (lab == keep)
+        rows2 = np.where(body.any(axis=1))[0]
+        cols2 = np.where(body.any(axis=0))[0]
+        y0, y1 = rows2.min(), rows2.max() + 1
+        px0, px1 = cx0 + cols2.min(), cx0 + cols2.max() + 1
         crop = rgb[y0:y1, px0:px1]
-        m = ndi.binary_fill_holes(ndi.binary_closing(cell[y0:y1, cols.min():cols.max() + 1],
-                                                     np.ones((5, 5))))
+        # the mask is the body itself, filled inside, plus the soft edge of its own ink
+        m = ndi.binary_fill_holes(body[y0:y1, cols2.min():cols2.max() + 1])
+        m = m & (loose[y0:y1, px0:px1] | ndi.binary_erosion(m, np.ones((3, 3))))
         out.append({"img": Image.fromarray(np.dstack([crop, (m * 255).astype(np.uint8)]), "RGBA"),
                     "h": y1 - y0, "w": px1 - px0,
-                    # his torso centre is the one horizontal reference that holds
-                    # still from phase to phase
                     "anchor": centres[k] - px0})
     return out
 
@@ -79,6 +109,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--sheet", default=str(SRC / "sequences" / "walk.png"))
     ap.add_argument("--count", type=int, default=8, help="phases drawn on the sheet")
+    ap.add_argument("--band", default="0.22,0.62",
+                    help="slice of the figure height used to find each figure; pick a band where "
+                         "the figures do not touch, heads or legs")
     ap.add_argument("--out", default="kai_walk.mp4")
     ap.add_argument("--frames-dir", default=str(Path(tempfile.gettempdir()) / "kai_walk_frames"))
     ap.add_argument("--width", type=int, default=942)
@@ -101,7 +134,7 @@ def main():
                          "scene keeps him in place")
     a = ap.parse_args()
 
-    ph = phases(a.sheet, a.count)
+    ph = phases(a.sheet, a.count, tuple(float(x) for x in a.band.split(",")))
     med = float(np.median([p["h"] for p in ph]))
 
     def step_px(p):
