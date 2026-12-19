@@ -76,4 +76,25 @@ wider or taller than the frame at that scale, the canvas grows around the figure
 prints the canvas size it used. The figure is never shrunk to fit, and the sole line stays put.
 `--relock-scale` re-fits on stand and overwrites the file, for when a character's card changes.
 
-This is a still-pose tool. Animation still comes from the pose sequences and the walk rig.
+## Animate a parts figure
+
+    python3 rig/partcard.py animate --parts characters/kai/parts/stand-01 \
+        --face characters/kai/source/face_sheet_v3.png \
+        --audio characters/kai/source/line.mp3 --out out/stand_motion.mp4 \
+        --face-box 120,145,245,292 --eye-cx 0.48 --eye-cy 0.40 --eye-w 0.60 \
+        --mouth-cx 0.64 --mouth-cy 0.71 --mouth-w 0.22
+
+A real part card's head is drawn blank, so the face comes from the character's face sheet: the
+open eye pair, the closed lid and the mouths are cut from it the same way the drawn-figure rig
+cuts them, and nothing is redrawn. `--face-box` is the skin area of that card's head above the
+chin, in head-piece pixels; the fractions place the eye pair and the mouth inside it. Omit it and
+the tool guesses the box from the head's own skin and prints what it used, which is worth
+checking on a new card.
+
+The mouth follows the line's loudness on the clip's own frame grid, with the same thresholds as
+`scene_stand` (over 0.55 open, over 0.28 mid, else closed). That is loudness, not phonemes: no
+lip sync of any language is claimed. Blinks are two-frame pairs at `--blinks` seconds. The torso,
+both arms and the head shift together by `--sway-px`, the head by `--head-px` more; there is no
+vertical motion, the legs never move, and the arms have no motion of their own. The figure is
+rendered at the character's locked scale on the same frame size as the drawn-figure clips, with
+the sole line at 0.955 of the height.

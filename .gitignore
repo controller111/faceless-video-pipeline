@@ -7,3 +7,4 @@ output/manifest.json
 assets/footage/
 assets/music.mp3
 .env
+out/

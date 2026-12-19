@@ -29,7 +29,10 @@ import argparse
 import hashlib
 import json
 import shutil
+import subprocess
 import sys
+import tempfile
+import wave
 from datetime import datetime
 from pathlib import Path
 
@@ -66,6 +69,10 @@ TORSO_SHOULDER_NEAR = (0.14, 0.13)
 TORSO_SHOULDER_FAR = (0.86, 0.13)
 TORSO_HIP_NEAR = (0.32, 0.90)
 TORSO_HIP_FAR = (0.68, 0.90)
+
+CANVAS_W, CANVAS_H = 4096, 5120   # posing canvas, cropped to the figure afterwards
+
+MOUTH_GROW = {"closed": 1.0, "mid": 1.18, "open": 1.42}
 
 DEFAULT_DRAW = ["far_leg", "far_upper_arm", "far_forearm", "near_leg",
                "torso", "head", "near_upper_arm", "near_forearm"]
@@ -425,7 +432,12 @@ def _place(canvas, piece, anchor, target, angle):
     canvas.alpha_composite(rot)
 
 
-def pose_figure(parts_dir: Path, pose_name: str, poses: dict):
+def pose_ops(parts_dir: Path, pose_name: str, poses: dict):
+    """Where each piece goes, as data: one (slot, anchor, target, angle) row per piece.
+
+    Nothing is composited here, so a frame can move a group of pieces together before
+    they are drawn, and the same placement code serves a still and a moving figure.
+    """
     manifest = json.loads((parts_dir / "manifest.json").read_text())
     if not manifest.get("resolved") and not manifest.get("forced"):
         raise SystemExit("manifest is not resolved (%s); fix the card or pass --force"
@@ -438,9 +450,7 @@ def pose_figure(parts_dir: Path, pose_name: str, poses: dict):
     top = {s: _band_centre(imgs[s], 0.04, top=True) for s in SLOTS}
     bot = {s: _band_centre(imgs[s], 0.04, top=False) for s in SLOTS}
 
-    # a generous posing canvas; the figure is cropped out of it and scaled afterwards
-    W, Hh = 4096, 5120
-    canvas = Image.new("RGBA", (W, Hh), (0, 0, 0, 0))
+    W, Hh = CANVAS_W, CANVAS_H
     torso_mid = (W // 2, int(Hh * 0.30))
 
     def torso_pt(p):
@@ -453,8 +463,10 @@ def pose_figure(parts_dir: Path, pose_name: str, poses: dict):
            "far": torso_pt((hip_span[0] + (hip_span[1] - hip_span[0]) * 0.70, hip_span[2]))}
     neck = torso_pt(_collar(imgs["torso"]))
 
+    ops = []
+
     def put(slot, target, angle):
-        _place(canvas, imgs[slot], top[slot] if slot != "head" else _chin(imgs["head"]), target, angle)
+        ops.append((slot, top[slot] if slot != "head" else _chin(imgs["head"]), target, angle))
 
     done = set()
 
@@ -482,6 +494,25 @@ def pose_figure(parts_dir: Path, pose_name: str, poses: dict):
             put(slot, neck, ang.get(slot, 0))
         done.add(slot)
 
+    return ops, imgs
+
+
+# pieces that ride with the body's weight shift; the legs stay planted on the sole line
+UPPER = ("torso", "head", "near_upper_arm", "near_forearm", "far_upper_arm", "far_forearm")
+
+
+def compose_ops(ops, imgs, size=None, offsets=None):
+    size = size or (CANVAS_W, CANVAS_H)
+    canvas = Image.new("RGBA", size, (0, 0, 0, 0))
+    for slot, anchor, target, angle in ops:
+        ox, oy = (offsets or {}).get(slot, (0, 0))
+        _place(canvas, imgs[slot], anchor, (target[0] + ox, target[1] + oy), angle)
+    return canvas
+
+
+def pose_figure(parts_dir: Path, pose_name: str, poses: dict):
+    ops, imgs = pose_ops(parts_dir, pose_name, poses)
+    canvas = compose_ops(ops, imgs)
     bbox = canvas.getbbox()
     if bbox is None:
         raise SystemExit("assembled nothing")
@@ -548,6 +579,232 @@ def cmd_assemble(a):
              "locked on stand" if cfg.get("fitted_on") == "stand" else "stored"))
 
 
+# --------------------------------------------------------------------- the face
+
+INK_MIN = 200
+
+
+def _ink_boxes(rgb, min_area=150):
+    ink = np.asarray(rgb).astype(int).min(axis=2) < INK_MIN
+    lab, n = ndi.label(ink, structure=np.ones((3, 3)))
+    out = []
+    for i, sl in enumerate(ndi.find_objects(lab), start=1):
+        if sl is None:
+            continue
+        if int((lab[sl] == i).sum()) >= min_area:
+            out.append((int(sl[1].start), int(sl[0].start), int(sl[1].stop), int(sl[0].stop)))
+    return out
+
+
+def _cut_ink(rgb, box, pad=3):
+    h, w = rgb.shape[:2]
+    x0, y0 = max(0, box[0] - pad), max(0, box[1] - pad)
+    x1, y1 = min(w, box[2] + pad), min(h, box[3] + pad)
+    sub = rgb[y0:y1, x0:x1]
+    alpha = (sub.astype(int).min(axis=2) < INK_MIN).astype(np.uint8) * 255
+    alpha = ndi.binary_fill_holes(alpha > 0).astype(np.uint8) * 255
+    return Image.fromarray(np.dstack([sub, alpha]), "RGBA")
+
+
+def _fit(img: Image.Image, width: float) -> Image.Image:
+    sc = width / img.size[0]
+    return img.resize((max(1, int(round(img.size[0] * sc))),
+                       max(1, int(round(img.size[1] * sc)))), Image.LANCZOS)
+
+
+class FaceSheet:
+    """Eyes, lids and mouths of one character, cut from the character's face sheet.
+
+    Nothing is redrawn: every state is a region of the sheet. The first two tall shapes
+    in the top row are the open pair (near eye left, far eye right), the flat arcs are
+    the closed lids, and the bottom row is the mouths, read left to right.
+    """
+
+    def __init__(self, path):
+        rgb = np.asarray(Image.open(path).convert("RGB"))
+        h = rgb.shape[0]
+        boxes = _ink_boxes(rgb)
+        if len(boxes) < 6:
+            raise SystemExit("face sheet %s did not resolve into eyes and mouths" % path)
+        top = sorted([b for b in boxes if (b[1] + b[3]) / 2.0 < 0.40 * h], key=lambda b: b[0])
+        bot = sorted([b for b in boxes if (b[1] + b[3]) / 2.0 > 0.65 * h], key=lambda b: b[0])
+        tall = [b for b in top if (b[3] - b[1]) > 0.55 * (b[2] - b[0])]
+        flat = [b for b in top if (b[3] - b[1]) <= 0.55 * (b[2] - b[0])]
+        # a sliver sitting under an open eye is that eye's own lash, not a closed lid
+        def under_an_eye(b):
+            for e in tall:
+                ov = min(b[2], e[2]) - max(b[0], e[0])
+                if ov > 0.5 * (b[2] - b[0]):
+                    return True
+            return False
+        flat = [b for b in flat if not under_an_eye(b)]
+        if len(tall) < 2 or not flat or len(bot) < 6:
+            raise SystemExit("face sheet %s: %d tall eyes, %d lids, %d mouths"
+                             % (path, len(tall), len(flat), len(bot)))
+        e0, e1 = tall[0], tall[1]
+        pair = (min(e0[0], e1[0]), min(e0[1], e1[1]), max(e0[2], e1[2]), max(e0[3], e1[3]))
+        self.eye_open = _cut_ink(rgb, pair, pad=3)
+        # each eye's centre and width, in the pair sprite's own pixels
+        px, py = pair[0] - 3, pair[1] - 3
+        self.eye_local = [((e[0] + e[2]) / 2.0 - px, (e[1] + e[3]) / 2.0 - py, e[2] - e[0])
+                          for e in (e0, e1)]
+        self.lid = _cut_ink(rgb, flat[0], pad=3)
+        self.mouths = {"closed": _cut_ink(rgb, bot[2], pad=3),
+                       "mid": _cut_ink(rgb, bot[4], pad=3),
+                       "open": _cut_ink(rgb, bot[5], pad=3)}
+        self.path = str(path)
+
+
+def face_box(head: Image.Image):
+    """The skin area of a head piece above the chin: where a blank card's face can go."""
+    a = np.asarray(head.convert("RGBA")).astype(int)
+    r, g, b, al = a[:, :, 0], a[:, :, 1], a[:, :, 2], a[:, :, 3]
+    skin = (r > 200) & (g > 150) & (r - b > 25) & (r - b < 110) & (r - g < 60) & (al > 40)
+    ys, xs = np.where(skin)
+    if len(ys) == 0:
+        raise SystemExit("no skin on the head piece")
+    y0, y1 = int(ys.min()), int(ys.max())
+    w = np.array([skin[y].sum() for y in range(y0, y1 + 1)])
+    wide = np.where(w >= 0.55 * w.max())[0]
+    chin = y0 + int(wide.max())
+    sel = skin[y0:chin + 1]
+    cols = np.where(sel.sum(axis=0) >= 3)[0]   # a stray skin pixel is not the face's edge
+    return int(cols.min()), y0, int(cols.max()), chin
+
+
+def draw_face(head: Image.Image, sheet: FaceSheet, eye_c, eye_w, mouth_c, mouth_w,
+              blink: bool, mouth: str):
+    """Put the sheet's eyes and one mouth onto a blank card head, in the head's own pixels."""
+    img = head.copy()
+    if blink:
+        lid = sheet.lid
+        k = eye_w / sheet.eye_open.size[0]          # the pair's own pixels to the head's
+        for lx, ly, lw in sheet.eye_local:
+            c = (eye_c[0] + (lx - sheet.eye_open.size[0] / 2.0) * k,
+                 eye_c[1] + (ly - sheet.eye_open.size[1] / 2.0) * k)
+            piece = _fit(lid, lw * k * 1.02)
+            img.alpha_composite(piece, (int(round(c[0] - piece.size[0] / 2.0)),
+                                        int(round(c[1] - piece.size[1] / 2.0))))
+    else:
+        piece = _fit(sheet.eye_open, eye_w)
+        img.alpha_composite(piece, (int(round(eye_c[0] - piece.size[0] / 2.0)),
+                                    int(round(eye_c[1] - piece.size[1] / 2.0))))
+    m = sheet.mouths.get(mouth, sheet.mouths["closed"])
+    piece = _fit(m, mouth_w)
+    img.alpha_composite(piece, (int(round(mouth_c[0] - piece.size[0] / 2.0)),
+                                int(round(mouth_c[1] - piece.size[1] / 2.0))))
+    return img
+
+
+def envelope(audio_path, fps, n_frames, offset_s):
+    """Per-frame loudness of the line, 0..1, on the clip's own frame grid (the rig's own)."""
+    wav = Path(tempfile.gettempdir()) / "part_animate_env.wav"
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(audio_path),
+                    "-ac", "1", "-ar", "16000", str(wav)], check=True)
+    with wave.open(str(wav)) as w:
+        sr = w.getframerate()
+        data = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
+    env = np.zeros(n_frames)
+    for i in range(n_frames):
+        t = i / fps - offset_s
+        a, b = int(t * sr), int((t + 1.0 / fps) * sr)
+        if b <= 0 or a >= len(data):
+            continue
+        seg = data[max(0, a):min(len(data), b)]
+        if len(seg):
+            env[i] = float(np.sqrt(np.mean(seg ** 2)))
+    peak = env.max() or 1.0
+    return env / peak
+
+
+def cmd_animate(a):
+    parts_dir = Path(a.parts)
+    if not (parts_dir / "manifest.json").exists():
+        raise SystemExit("no manifest in %s" % parts_dir)
+    pose_file = parts_dir.parent / "poses.json"
+    poses = json.loads(pose_file.read_text()) if pose_file.exists() else DEFAULT_POSES
+    man = json.loads((parts_dir / "manifest.json").read_text())
+    pose = a.pose or man.get("card_pose", "stand")
+    if pose not in poses:
+        raise SystemExit("pose %r is not in %s" % (pose, pose_file))
+
+    sc, cfg = locked_scale(parts_dir, a.figure_height, poses, False)
+    ops, imgs = pose_ops(parts_dir, pose, poses)
+    sheet = FaceSheet(Path(a.face))
+    fx0, fy0, fx1, fy1 = (tuple(int(v) for v in a.face_box.split(",")) if a.face_box
+                          else face_box(imgs["head"]))
+    fw, fh = fx1 - fx0, fy1 - fy0
+    eye_c = (fx0 + a.eye_cx * fw, fy0 + a.eye_cy * fh)
+    mouth_c = (fx0 + a.mouth_cx * fw, fy0 + a.mouth_cy * fh)
+    eye_w, mouth_w = a.eye_w * fw, a.mouth_w * fw
+
+    heads = {}
+    for mouth in ("closed", "mid", "open"):
+        for blink in (False, True):
+            heads[(mouth, blink)] = draw_face(imgs["head"], sheet, eye_c, eye_w,
+                                              mouth_c, mouth_w * MOUTH_GROW[mouth], blink, mouth)
+
+    n = int(round(a.seconds * a.fps))
+    env = envelope(a.audio, a.fps, n, a.lead)
+    blinks = [int(round(float(t) * a.fps)) for t in a.blinks.split(",") if t.strip()]
+
+    neutral = compose_ops(ops, imgs)
+    bbox0 = neutral.getbbox()
+    pad = int(np.ceil(a.sway_px + a.head_px)) + 2
+    crop = (bbox0[0] - pad, bbox0[1] - pad, bbox0[2] + pad, bbox0[3])
+    size = (crop[2] - crop[0], crop[3] - crop[1])
+    # work on the figure's own patch, not the whole posing canvas: same placement, less work
+    ops = [(s, anchor, (target[0] - crop[0], target[1] - crop[1]), ang)
+           for s, anchor, target, ang in ops]
+
+    out_dir = Path(a.frames_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for f in out_dir.glob("f*.png"):
+        f.unlink()
+
+    sole = int(a.height * 0.955)
+    used = {"closed": 0, "mid": 0, "open": 0}
+    lowest = []
+    for i in range(n):
+        t = i / a.fps
+        e = env[i]
+        mouth = "open" if e > 0.55 else ("mid" if e > 0.28 else "closed")
+        blink = any(0 <= i - b < 2 for b in blinks)
+        used[mouth] += 1
+        dx = a.sway_px * float(np.sin(2 * np.pi * t / a.seconds))
+        hdx = dx + a.head_px * float(np.sin(2 * np.pi * t / a.seconds + 0.6))
+        off = {s: (int(round(dx)), 0) for s in UPPER}
+        off["head"] = (int(round(hdx)), 0)
+        pic = dict(imgs)
+        pic["head"] = heads[(mouth, blink)]
+        fig = compose_ops(ops, pic, size=size, offsets=off)
+        m = _mask(fig)
+        lowest.append(int(np.where(m.any(axis=1))[0].max()))
+        fig = fig.resize((max(1, int(round(fig.size[0] * sc))),
+                          max(1, int(round(fig.size[1] * sc)))), Image.LANCZOS)
+        canvas = Image.new("RGB", (a.width, a.height), (255, 255, 255))
+        canvas.paste(fig, ((a.width - fig.size[0]) // 2, sole - fig.size[1]), fig)
+        canvas.save(out_dir / ("f%04d.png" % i))
+
+    total = n / a.fps
+    cmd = ["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(a.fps),
+           "-i", str(out_dir / "f%04d.png"),
+           "-itsoffset", "%.3f" % a.lead, "-i", str(a.audio),
+           "-af", "apad=whole_dur=%.3f" % total, "-t", "%.3f" % total,
+           "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-movflags", "+faststart",
+           "-c:a", "aac", "-b:a", "160k", str(a.out)]
+    subprocess.run(cmd, check=True)
+    print("wrote %s  %d frames at %d fps  duration %.3f s" % (a.out, n, a.fps, total))
+    print("face box %s  eye centre (%.0f,%.0f) w %.0f  mouth centre (%.0f,%.0f) w %.0f"
+          % ((fx0, fy0, fx1, fy1), eye_c[0], eye_c[1], eye_w, mouth_c[0], mouth_c[1], mouth_w))
+    print("mouth frames %s  blinks %s" % (used, blinks))
+    print("lowest ink row in the crop: %d..%d (constant means the sole never moved)"
+          % (min(lowest), max(lowest)))
+    if a.still:
+        Image.open(out_dir / ("f%04d.png" % a.still_frame)).save(a.still)
+        print("still %s from frame %d" % (a.still, a.still_frame))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -571,6 +828,33 @@ def main():
     s.add_argument("--relock-scale", action="store_true",
                    help="re-fit the scale on the stand pose and overwrite scale.json")
     s.set_defaults(func=cmd_assemble)
+
+    m = sub.add_parser("animate", help="render a short clip of a parts-built figure")
+    m.add_argument("--parts", required=True)
+    m.add_argument("--pose", default=None)
+    m.add_argument("--face", required=True, help="the character's face sheet")
+    m.add_argument("--audio", required=True, help="the line the mouth follows")
+    m.add_argument("--out", required=True)
+    m.add_argument("--frames-dir", default=str(Path(tempfile.gettempdir()) / "part_frames"))
+    m.add_argument("--width", type=int, default=942)
+    m.add_argument("--height", type=int, default=1672)
+    m.add_argument("--fps", type=int, default=24)
+    m.add_argument("--seconds", type=float, default=3.6)
+    m.add_argument("--lead", type=float, default=0.2, help="silence before the line")
+    m.add_argument("--figure-height", type=int, default=1400)
+    m.add_argument("--blinks", default="0.75,1.95,3.15")
+    m.add_argument("--sway-px", type=float, default=2.4, help="native px the body shifts")
+    m.add_argument("--head-px", type=float, default=1.4, help="extra native px on the head")
+    m.add_argument("--face-box", default=None, help="x0,y0,x1,y1 in head-piece pixels")
+    m.add_argument("--eye-cx", type=float, default=0.58)
+    m.add_argument("--eye-cy", type=float, default=0.44)
+    m.add_argument("--eye-w", type=float, default=0.55)
+    m.add_argument("--mouth-cx", type=float, default=0.70)
+    m.add_argument("--mouth-cy", type=float, default=0.75)
+    m.add_argument("--mouth-w", type=float, default=0.21)
+    m.add_argument("--still", default=None, help="also write one frame as a PNG")
+    m.add_argument("--still-frame", type=int, default=0)
+    m.set_defaults(func=cmd_animate)
 
     a = ap.parse_args()
     a.func(a)
