@@ -40,22 +40,34 @@ figure is scaled so its ink is `figure_px` tall and planted with its lowest ink 
 sole line (0.955 of the frame height), centred horizontally. The frame grows rather than
 the figure shrinking.
 
-## Camera
+## Camera and the shot list
 
-A shot list is JSON:
+The frame is fixed at 942x1672, the vertical video format. The figure is planted at its
+figure height and the camera is what frames the shot.
+
+A shot is a line of data: a pose, a camera start and end, and seconds. Nothing in the
+renderer knows a pose by name.
 
     {"frame": [942, 1672], "fps": 24, "figure_height": 960,
+     "poses": {
+       "stand":  {"drawing": "poses/stand.png"},
+       "walk_a": {"drawing": "strip.png", "region": [995, 0, 1450, 830],
+                  "drop_small": 0.005, "native": true}
+     },
      "shots": [
-       {"drawing": "poses/stand.png", "seconds": 2.0,
-        "camera": [{"t": 0, "zoom": 1.0, "x": 0.5, "y": 0.5},
-                   {"t": 2.0, "zoom": 1.15, "x": 0.5, "y": 0.42}]},
-       {"drawing": "poses/wave.png", "seconds": 1.5}
+       {"pose": "stand",  "seconds": 2.0, "from": [1.0, 0.5, 0.5], "to": [1.15, 0.5, 0.42]},
+       {"pose": "walk_a", "seconds": 1.5, "from": [1.0, 0.5, 0.5]}
      ]}
 
-A shot with no `camera` holds still. Keys are eased with a smoothstep. The camera crops
-the composed frame and never goes outside it, so a move can never pull in empty space.
-Zoom above 1.0 resamples the drawing: at figure 960 on a 942x1672 frame, 1.55 is a
-1.55x upscale.
+- `from` and `to` are `[zoom, cx, cy]`: zoom 1.0 is the whole frame, 1.3 is a third
+  closer, cx/cy is the crop's centre as a fraction of the frame. Omit `to` to hold.
+- A pose entry carries the drawing and, if it needs them, `region`, `drop_small`,
+  `figure_height`, `native` and the face settings. A shot overrides any of them.
+- `"native": true` renders the figure at its own drawn height, so nothing is upscaled.
+- Rendering a figure taller than it is drawn prints the upscale factor rather than
+  silently softening it. The walk strip is 770 px tall and stays at 770.
+- `camera` with explicit `{t, zoom, x, y}` keys is still accepted for a move with more
+  than two points. Keys are eased with a smoothstep, and the crop never leaves the frame.
 
 ## The face on a blank talking drawing
 

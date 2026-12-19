@@ -338,34 +338,65 @@ def cmd_spec(a):
             print("  face skin      not found: %s" % e)
 
 
+def shot_camera(shot, seconds):
+    """A shot's camera as keys. from/to is the plain form; camera keys are the long one."""
+    if "camera" in shot:
+        return shot["camera"] or []
+    start = shot.get("from")
+    end = shot.get("to")
+    if start is None and end is None:
+        return []
+    start = start or end
+    end = end or start
+    return [{"t": 0.0, "zoom": start[0], "x": start[1], "y": start[2]},
+            {"t": float(seconds), "zoom": end[0], "x": end[1], "y": end[2]}]
+
+
 def cmd_clip(a):
+    """Render a shot list. A shot is a line of data: pose, camera start and end, seconds."""
     spec = json.loads(Path(a.shots).read_text())
     base = Path(a.shots).resolve().parent
     frame = tuple(spec.get("frame", FRAME))
     fps = spec.get("fps", 24)
-    figure_px = spec.get("figure_height", a.figure_height)
+    poses = spec.get("poses", {})
     fracs = dict(FACE_DEFAULTS)
     fracs.update(spec.get("face", {}))
     tmp = Path(tempfile.mkdtemp(prefix="wholefig-"))
     n = 0
-    for shot in spec["shots"]:
-        drawing = Path(shot["drawing"])
+    for i, shot in enumerate(spec["shots"]):
+        pose = dict(poses.get(shot.get("pose"), {})) if shot.get("pose") else {}
+        pose.update({k: v for k, v in shot.items() if k not in ("pose", "from", "to", "seconds",
+                                                                "camera")})
+        drawing = Path(pose.get("drawing") or shot.get("drawing") or "")
+        if not str(drawing):
+            raise SystemExit("shot %d names no pose and no drawing" % (i + 1))
         if not drawing.is_absolute():
             drawing = base / drawing
-        canvas, info = build(drawing, figure_px, frame, region=shot.get("region"),
-                             face=shot.get("face") or spec.get("face_sheet"),
-                             face_box=shot.get("face_box"), fracs=fracs,
-                             blink=shot.get("blink", False), mouth=shot.get("mouth", "closed"),
-                             drop_small=shot.get("drop_small", spec.get("drop_small", 0.0)))
-        keys = shot.get("camera") or []
-        frames = int(round(shot.get("seconds", 1.0) * fps))
-        for i in range(frames):
-            z, cx, cy = camera_at(keys, i / float(fps))
+        if pose.get("native"):
+            fig0, box0 = cut(drawing, pose.get("region"), pose.get("drop_small", 0.0))
+            figure_px = box0[3] - box0[1]
+        else:
+            figure_px = pose.get("figure_height") or spec.get("figure_height", a.figure_height)
+        canvas, info = build(drawing, figure_px, frame, region=pose.get("region"),
+                             face=pose.get("face") or spec.get("face_sheet"),
+                             face_box=pose.get("face_box"), fracs=fracs,
+                             blink=pose.get("blink", False), mouth=pose.get("mouth", "closed"),
+                             drop_small=pose.get("drop_small", spec.get("drop_small", 0.0)))
+        if info["ink_px"][1] < figure_px:
+            print("note: %s is drawn %d px tall and is rendered at %d px, a %.2fx upscale"
+                  % (drawing.name, info["ink_px"][1], figure_px, figure_px / float(info["ink_px"][1])))
+        seconds = float(shot.get("seconds", 1.0))
+        keys = shot_camera(shot, seconds)
+        frames = int(round(seconds * fps))
+        for k in range(frames):
+            z, cx, cy = camera_at(keys, k / float(fps))
             through(canvas, z, cx, cy, frame).save(tmp / ("f%05d.png" % n))
             n += 1
-        print("shot %s: %d frames  figure %dx%d px" % (drawing.name, frames,
-                                                       info["figure_on_canvas"][0],
-                                                       info["figure_on_canvas"][1]))
+        print("shot %d %-10s %3d frames  figure %dx%d px  camera %s"
+              % (i + 1, shot.get("pose") or drawing.name, frames,
+                 info["figure_on_canvas"][0], info["figure_on_canvas"][1],
+                 "hold" if not keys else "%.2f->%.2f" % (keys[0].get("zoom", 1.0),
+                                                         keys[-1].get("zoom", 1.0))))
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(fps),
