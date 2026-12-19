@@ -56,6 +56,15 @@ figure is scaled so its ink is `figure_px` tall and planted with its lowest ink 
 sole line (0.955 of the frame height), centred horizontally. The frame grows rather than
 the figure shrinking.
 
+## Where the figure sits
+
+An upright figure stands on the sole line, so every standing shot shares a floor and the
+figure keeps the same relationship to the bottom of the frame. A figure wider than it is
+tall is a lying or horizontal pose; pinning that to the sole line would leave most of a
+vertical frame empty above it, so it is centred in the canvas instead. The anchor and the
+`cy` it produced are printed and stored in the report, the same way the scale is: upright
+poses report `anchor sole`, a lying pose reports `anchor centre, cy 0.500`.
+
 ## Camera and the shot list
 
 The frame is fixed at 942x1672, the vertical video format. The figure is planted at its

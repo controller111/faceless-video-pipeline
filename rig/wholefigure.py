@@ -110,22 +110,32 @@ def scaled(fig: Image.Image, box, figure_px: int) -> Image.Image:
                        max(1, int(round(ink.size[1] * sc)))), Image.LANCZOS)
 
 
-def compose(fig: Image.Image, frame, margin: int = 8) -> Image.Image:
-    """Plant the scaled figure on a white canvas, sole on the sole line.
+def compose(fig: Image.Image, frame, margin: int = 8):
+    """Plant the scaled figure on a white canvas. Returns (canvas, anchor, cy).
 
-    margin is the white space kept either side of the figure. It is what a pan travels
-    through: at zoom 1.0 the camera can move by (canvas width - frame width) px.
+    An upright figure stands on the sole line, so every standing shot shares a floor.
+    A figure wider than it is tall is a lying or horizontal pose: pinning it to the sole
+    line would leave most of a vertical frame empty above it, so it is centred in the
+    canvas instead and cy says where that is. margin is the white space kept around the
+    figure, which is what a pan travels through at zoom 1.0.
     """
     W, H = frame
+    horizontal = fig.size[0] > fig.size[1]
     need_w = max(W, fig.size[0] + 2 * margin)
+    if horizontal:
+        need_h = max(H, fig.size[1] + 2 * margin)
+        out = Image.new("RGB", (need_w, need_h), (255, 255, 255))
+        top = (need_h - fig.size[1]) // 2
+        out.paste(fig, ((need_w - fig.size[0]) // 2, top), fig)
+        cy = (top + fig.size[1] / 2.0) / need_h
+        return out, "centre", cy
     need_h = max(H, int(np.ceil(fig.size[1] / SOLE)) + 1)
-    out = Image.new("RGB", (need_w, need_h), (255, 255, 255))
     sole = int(need_h * SOLE)
+    out = Image.new("RGB", (need_w, need_h), (255, 255, 255))
     out.paste(fig, ((need_w - fig.size[0]) // 2, sole - fig.size[1]), fig)
-    return out
+    cy = (sole - fig.size[1] / 2.0) / need_h
+    return out, "sole", cy
 
-
-# ----------------------------------------------------------------- the camera
 
 def ease(u: float) -> float:
     return u * u * (3.0 - 2.0 * u)
@@ -304,8 +314,10 @@ def build(drawing: Path, figure_px: int, frame, region=None, face=None,
         info["head_box"] = list(hb[:4])
         info["head_px"] = [int(round((hb[2] - hb[0]) * sc)), int(round((hb[3] - hb[1]) * sc))]
     small = scaled(fig, box, figure_px)
-    canvas = compose(small, frame, margin)
+    canvas, anchor, cy = compose(small, frame, margin)
     info["canvas"] = list(canvas.size)
+    info["anchor"] = anchor
+    info["cy"] = round(cy, 3)
     info["pan_travel_px"] = max(0, canvas.size[0] - frame[0])
     info["figure_on_canvas"] = list(small.size)
     if report:
@@ -328,6 +340,8 @@ def cmd_still(a):
         z, cx, cy = (float(v) for v in a.camera.split(","))
         out = through(canvas, z, cx, cy, frame)
     out.save(a.out)
+    print("anchor %s, cy %.3f  canvas %dx%d"
+          % (info["anchor"], info["cy"], info["canvas"][0], info["canvas"][1]))
     print("wrote %s  frame %dx%d  figure %dx%d px  drawing %dx%d  ink box %s"
           % (a.out, out.size[0], out.size[1], info["figure_on_canvas"][0],
              info["figure_on_canvas"][1], info["drawing_px"][0], info["drawing_px"][1],
