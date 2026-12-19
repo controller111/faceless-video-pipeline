@@ -1,0 +1,13 @@
+{
+ "character": "kai",
+ "route": "whole figures: one drawing per pose, cut off white, camera moves",
+ "figure_px": 960,
+ "canvas": [2048, 1152],
+ "top_of_hair_y": 130,
+ "sole_y": 1090,
+ "centre_x": 1024,
+ "head_px": [190, 220],
+ "frame": [942, 1672],
+ "sole": 0.955,
+ "note": "The whole-figure route's scale, set by the pose-drawing spec (2048x1152, figure 960 px tall, sole y=1090, hair y=130, head 220x190, centred x=1024). It is a second number beside characters/kai/parts/scale.json on purpose: the parts lock is not touched or reused. A drawing made to the spec renders at 1.0 with no resampling."
+}
