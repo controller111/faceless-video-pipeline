@@ -98,3 +98,38 @@ both arms and the head shift together by `--sway-px`, the head by `--head-px` mo
 vertical motion, the legs never move, and the arms have no motion of their own. The figure is
 rendered at the character's locked scale on the same frame size as the drawn-figure clips, with
 the sole line at 0.955 of the height.
+## Naming the pieces
+
+A card's pieces are named by layout, with shape only as a check, because a real card's
+proportions break shape alone: a leg carrying shorts, sock and shoe is nearly square while a
+sleeve is the longest piece on the card.
+
+- torso = the largest piece; head = the topmost piece above 15% of the torso's area.
+- legs = the two pieces reaching lowest.
+- arms = the four pieces left. Each forearm is paired with the upper arm whose x-centre is
+  nearest, so a forearm goes with the sleeve above its own column. Near = the arm pair with the
+  most total ink. Two forearms pairing to the same sleeve, or a sleeve with none, is reported as
+  a problem instead of being forced into a name.
+
+## Placing the joints
+
+The elbow is an offset from the shoulder, taken from the upper arm's own top and bottom points
+(rotated by that joint's angle), never a point in the piece's own space. A piece-space point puts
+the forearm at the sleeve's offset inside its own image, which on a card with a wide layout drops
+the forearm away from the cuff. The forearm keeps the angle it was drawn at; pieces are placed,
+never rotated to fit.
+
+Depth order per pose comes from `draw` in `poses.json`: far limbs, then the body, then near limbs,
+then the head. For a stand that means the far arm behind the torso and the near arm in front of
+it, so the near sleeve covers the torso's armhole instead of leaving it as a white hole.
+
+## Six cards, 2026-12-19
+
+| card | pieces | resolved | note |
+| --- | --- | --- | --- |
+| 3118 | 8 | yes | near sleeve leans inward 67 px, so the near hand lands over the front of the shorts |
+| 3119 | 7 | no | shorts, both bent legs and both shoes are one connected piece |
+| 3120 | 8 | yes | figure 432x1193 at the locked scale |
+| 3121 | 8 | yes | white armhole sliver shows at the near shoulder |
+| 3122 | 8 | no | one arm is sleeve+forearm in one piece, the other is sleeve then bare forearm |
+| 3123 | 8 | no | jacket alone is smaller than a leg+shorts piece, so it cannot be picked as the torso |

@@ -1,0 +1,110 @@
+{
+ "character": "kai",
+ "card": "/downloads/1000273118-5d021bde-5997f489.jpg",
+ "card_sha256": "5d021bdecb66dfcc19bff7ea01136a99f44f4b237e61e14b23231a243925eb13",
+ "card_size": [
+  2048,
+  1152
+ ],
+ "background": "white",
+ "pieces_found": 8,
+ "card_pose": "stand",
+ "resolved": true,
+ "problems": [],
+ "how_names_were_chosen": [
+  "torso = largest piece, area 86017, box [864, 62, 1121, 515]",
+  "head = topmost piece above 15% of the torso's area, box [328, 16, 650, 353], w/h 0.96",
+  "legs = the two pieces reaching lowest, boxes [832, 659, 1049, 1152] and [1262, 632, 1519, 1112], areas 41077 and 43135",
+  "arms = the four pieces left; each forearm is paired with the upper arm it hangs under (areas 17714+15494 and 17462+13296); near = the arm with the most ink"
+ ],
+ "parts": {
+  "head": {
+   "box": [
+    328,
+    16,
+    650,
+    353
+   ],
+   "area": 61871,
+   "w": 322,
+   "h": 337
+  },
+  "torso": {
+   "box": [
+    864,
+    62,
+    1121,
+    515
+   ],
+   "area": 86017,
+   "w": 257,
+   "h": 453
+  },
+  "near_upper_arm": {
+   "box": [
+    1264,
+    97,
+    1408,
+    314
+   ],
+   "area": 17714,
+   "w": 144,
+   "h": 217
+  },
+  "near_forearm": {
+   "box": [
+    1378,
+    331,
+    1536,
+    610
+   ],
+   "area": 15494,
+   "w": 158,
+   "h": 279
+  },
+  "far_upper_arm": {
+   "box": [
+    1631,
+    95,
+    1775,
+    312
+   ],
+   "area": 17462,
+   "w": 144,
+   "h": 217
+  },
+  "far_forearm": {
+   "box": [
+    1744,
+    328,
+    1881,
+    602
+   ],
+   "area": 13296,
+   "w": 137,
+   "h": 274
+  },
+  "near_leg": {
+   "box": [
+    832,
+    659,
+    1049,
+    1152
+   ],
+   "area": 41077,
+   "w": 217,
+   "h": 493
+  },
+  "far_leg": {
+   "box": [
+    1262,
+    632,
+    1519,
+    1112
+   ],
+   "area": 43135,
+   "w": 257,
+   "h": 480
+  }
+ }
+}

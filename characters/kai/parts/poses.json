@@ -13,9 +13,9 @@
    "near_leg",
    "far_upper_arm",
    "far_forearm",
+   "torso",
    "near_upper_arm",
    "near_forearm",
-   "torso",
    "head"
   ]
  },

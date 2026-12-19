@@ -215,16 +215,34 @@ def name_pieces(boxes):
     uppers, fores = arms[:2], arms[2:]
     if abs(yc(uppers[1]) - yc(fores[0])) < 0.10 * (yc(arms[-1]) - yc(arms[0]) or 1):
         problems.append("upper arms and forearms sit at the same height; cannot tell them apart")
-    uppers = sorted(uppers, key=lambda b: -b[4])
-    fores = sorted(fores, key=lambda b: -b[4])
-    names["near_upper_arm"], names["far_upper_arm"] = uppers
-    names["near_forearm"], names["far_forearm"] = fores
+    # An arm is a sleeve with the forearm that hangs under it. Pair by column first and only
+    # then say which arm is nearer: a near sleeve with a far forearm is not an arm, and picking
+    # near/far separately for sleeves and forearms does exactly that on a wide layout.
+    def xc(b):
+        return (b[0] + b[2]) / 2.0
+
+    pairs = {id(u): [] for u in uppers}
+    for f in fores:
+        u = min(uppers, key=lambda u: abs(xc(u) - xc(f)))
+        pairs[id(u)].append(f)
+    if any(len(v) > 1 for v in pairs.values()):
+        problems.append("both forearms hang under the same upper arm; the arm pieces are not "
+                        "laid out as two columns")
+    if any(not v for v in pairs.values()):
+        problems.append("an upper arm has no forearm under it")
+    arms_paired = sorted(((u, max(pairs[id(u)], key=lambda b: b[4]) if pairs[id(u)] else None)
+                          for u in uppers),
+                         key=lambda p: -(p[0][4] + (p[1][4] if p[1] else 0)))
+    (near_u, near_f), (far_u, far_f) = arms_paired[0], arms_paired[1]
+    names["near_upper_arm"], names["near_forearm"] = near_u, near_f
+    names["far_upper_arm"], names["far_forearm"] = far_u, far_f
     if min(b[4] for b in lowest) < 1.3 * max(b[4] for b in arms):
         problems.append("a leg is not clearly bigger than an arm (legs %d/%d, arms %d/%d)"
-                        % (lowest[0][4], lowest[1][4], uppers[0][4], fores[0][4]))
-    notes.append("arms = the four pieces left; the higher pair are upper arms (areas %d/%d), "
-                 "the lower pair forearms (areas %d/%d); near = the larger of each pair"
-                 % (uppers[0][4], uppers[1][4], fores[0][4], fores[1][4]))
+                        % (lowest[0][4], lowest[1][4], near_u[4], near_f[4] if near_f else 0))
+    notes.append("arms = the four pieces left; each forearm is paired with the upper arm it "
+                 "hangs under (areas %d+%d and %d+%d); near = the arm with the most ink"
+                 % (near_u[4], near_f[4] if near_f else 0,
+                    far_u[4], far_f[4] if far_f else 0))
     return names, notes, problems
 
 
@@ -248,8 +266,8 @@ def write_parts(card_path: Path, out_dir: Path, character: str, card_pose: str =
 
     parts = {}
     for slot in SLOTS:
-        if slot not in names:
-            continue
+        if not names.get(slot):
+            continue        # a slot the layout could not fill is reported, not written
         x0, y0, x1, y1, area = names[slot]
         sub = rgb[y0:y1, x0:x1]
         m = mask[y0:y1, x0:x1]
@@ -268,7 +286,7 @@ def write_parts(card_path: Path, out_dir: Path, character: str, card_pose: str =
         parts[slot] = {"box": [int(v) for v in (x0, y0, x1, y1)], "area": int(area),
                        "w": int(x1 - x0), "h": int(y1 - y0)}
     for i, b in enumerate(boxes):
-        if not any(b is v for v in names.values()):
+        if not any(b is v for v in names.values() if v):
             d.rectangle([b[0], b[1], b[2], b[3]], outline=(255, 0, 255), width=3)
             d.text((b[0] + 4, max(0, b[1] - 30)), "unnamed", fill=(255, 0, 255), font=font)
     label.save(out_dir / "labelled.png")
@@ -474,7 +492,8 @@ def pose_ops(parts_dir: Path, pose_name: str, poses: dict):
         up, fo = "%s_upper_arm" % side, "%s_forearm" % side
         sh = shoulder[side]
         put(up, sh, ang[up])
-        elbow = _rot(bot[up], top[up], ang[up])
+        turned = _rot(bot[up], top[up], ang[up])
+        elbow = (turned[0] - top[up][0], turned[1] - top[up][1])   # offset, not a piece-space point
         put(fo, (sh[0] + elbow[0], sh[1] + elbow[1]), ang[up] + ang[fo])
         done.update({up, fo})
 

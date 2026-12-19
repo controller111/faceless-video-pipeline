@@ -1,0 +1,105 @@
+{
+ "character": "kai",
+ "card": "/downloads/1000273123-528d7ede-41423276.jpg",
+ "card_sha256": "528d7ede541442be64599140be4e614752ff692899089990eeb9222612b37d88",
+ "card_size": [
+  2048,
+  1152
+ ],
+ "background": "white",
+ "pieces_found": 8,
+ "card_pose": "stand",
+ "resolved": false,
+ "problems": [
+  "the two lowest pieces do not reach below the torso",
+  "upper arms and forearms sit at the same height; cannot tell them apart",
+  "both forearms hang under the same upper arm; the arm pieces are not laid out as two columns",
+  "an upper arm has no forearm under it",
+  "a leg is not clearly bigger than an arm (legs 23183/56146, arms 68817/23401)"
+ ],
+ "how_names_were_chosen": [
+  "torso = largest piece, area 77877, box [280, 649, 649, 1144]",
+  "head = topmost piece above 15% of the torso's area, box [294, 28, 608, 336], w/h 1.02",
+  "legs = the two pieces reaching lowest, boxes [760, 408, 996, 728] and [1236, 649, 1551, 1115], areas 23183 and 56146",
+  "arms = the four pieces left; each forearm is paired with the upper arm it hangs under (areas 68817+23401 and 16778+0); near = the arm with the most ink"
+ ],
+ "parts": {
+  "head": {
+   "box": [
+    294,
+    28,
+    608,
+    336
+   ],
+   "area": 56463,
+   "w": 314,
+   "h": 308
+  },
+  "torso": {
+   "box": [
+    280,
+    649,
+    649,
+    1144
+   ],
+   "area": 77877,
+   "w": 369,
+   "h": 495
+  },
+  "near_upper_arm": {
+   "box": [
+    906,
+    59,
+    1150,
+    423
+   ],
+   "area": 68817,
+   "w": 244,
+   "h": 364
+  },
+  "near_forearm": {
+   "box": [
+    1541,
+    405,
+    1778,
+    725
+   ],
+   "area": 23401,
+   "w": 237,
+   "h": 320
+  },
+  "far_upper_arm": {
+   "box": [
+    561,
+    361,
+    716,
+    566
+   ],
+   "area": 16778,
+   "w": 155,
+   "h": 205
+  },
+  "near_leg": {
+   "box": [
+    760,
+    408,
+    996,
+    728
+   ],
+   "area": 23183,
+   "w": 236,
+   "h": 320
+  },
+  "far_leg": {
+   "box": [
+    1236,
+    649,
+    1551,
+    1115
+   ],
+   "area": 56146,
+   "w": 315,
+   "h": 466
+  }
+ }
+}

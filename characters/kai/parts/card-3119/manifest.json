@@ -1,0 +1,18 @@
+{
+ "character": "kai",
+ "card": "/downloads/1000273119-9b27c218-91b7872a.jpg",
+ "card_sha256": "9b27c218f6a3c297058b07703fceea53bd0458930d1e00482b6375eebb277634",
+ "card_size": [
+  2048,
+  1152
+ ],
+ "background": "white",
+ "pieces_found": 7,
+ "card_pose": "stand",
+ "resolved": false,
+ "problems": [
+  "card resolved into 7 pieces, not 8"
+ ],
+ "how_names_were_chosen": [],
+ "parts": {}
+}
