@@ -1,20 +1,33 @@
 # Whole figures
 
 One drawing per pose, drawn complete by the artist. Nothing is assembled: the drawing
-is cut off its white background, scaled to the character's figure height, planted on
-the clip frame, and the camera moves over it. This is the route the videos are made
+is cut off its white background, scaled so its head matches the character's reference
+head, planted on the clip frame, and the camera moves over it. This is the route the videos are made
 with. The parts rig in `rig/partcard.py` stays as a capability and is not extended.
 
-## The drawing spec
+## Scale: by the head
 
-Per the artist's brief: canvas 2048x1152, plain white, figure 960 px tall, sole line
-at y=1090, top of hair at y=130, head 220 px tall and 190 px wide, figure centred at
-x=1024, the same body angle in every drawing, identical size in all of them.
+Every drawing is scaled so its **head** matches the character's reference head, and the
+figure height that falls out is whatever it is. The head is what the eye reads as the
+character and what the camera goes close to; a body a little short in one shot is
+invisible next to a head the wrong size.
 
-`characters/<character>/figure.json` holds that number for the route. It is a second
-scale on purpose: `characters/<character>/parts/scale.json` is the parts lock and is
-never read or written by this route. A drawing made to the spec renders at 1.0 with no
-resampling.
+`characters/<character>/figure.json` holds it:
+
+- `head_px`: the reference head, hair included, as it sits on the frame. For Kai 255,
+  which is what the drawing nearest the spec gives at the spec figure height 960.
+- `figure_px`: the nominal figure height, 960. It is a sanity check on the result, not
+  the scale.
+- `canvas`, `top_of_hair_y`, `sole_y`, `centre_x`, `head_px`-related spec values: what
+  the artist is drawing to, used by `spec` to report deltas.
+
+The head is measured as the biggest hair mass plus the face skin it touches, so it does
+not depend on the pose, on where the figure sits in the drawing, or on which way up it
+is. A lying figure measures the same way as a standing one.
+
+A drawing is then rendered at `figure_px * head_px / head_drawn`, printed as: head drawn,
+scale, head on the frame, figure height on the frame. Both numbers go in every report so
+the spread across drawings is visible.
 
 ## Commands
 
@@ -23,6 +36,7 @@ resampling.
     python3 rig/wholefigure.py still --drawing card.png --region 995,0,1450,830 --drop-small 0.005
     python3 rig/wholefigure.py face  --drawing talk.png --figure characters/kai/figure.json
     python3 rig/wholefigure.py spec  --drawing pose.png
+    python3 rig/wholefigure.py still --drawing pose.png --head-px 255 --out still.png
     python3 rig/wholefigure.py clip  --shots shots.json --out clip.mp4
 
 - `--region x0,y0,x1,y1` cuts one figure out of a sheet first.
@@ -62,7 +76,8 @@ renderer knows a pose by name.
 - `from` and `to` are `[zoom, cx, cy]`: zoom 1.0 is the whole frame, 1.3 is a third
   closer, cx/cy is the crop's centre as a fraction of the frame. Omit `to` to hold.
 - A pose entry carries the drawing and, if it needs them, `region`, `drop_small`,
-  `figure_height`, `native` and the face settings. A shot overrides any of them.
+  `head_px`, `figure_height`, `native` and the face settings. A shot overrides any of them.
+  `head_px` is the normal sizing: the figure is scaled so its head is that tall.
 - `"native": true` renders the figure at its own drawn height, so nothing is upscaled.
 - Rendering a figure taller than it is drawn prints the upscale factor rather than
   silently softening it. The walk strip is 770 px tall and stays at 770.

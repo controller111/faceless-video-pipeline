@@ -164,6 +164,37 @@ def skin_mask(fig: Image.Image) -> np.ndarray:
     return (r > 200) & (g > 150) & (r - b > 25) & (r - b < 110) & (r - g < 60) & (al > 40)
 
 
+def head_box(fig: Image.Image):
+    """The head on a drawn figure: the biggest hair mass plus the face skin it touches.
+
+    Works whatever the pose, because it never looks at where the figure is or which way
+    up it is. Returns (x0, y0, x1, y1, area) or None.
+    """
+    a = np.asarray(fig).astype(int)
+    r, g, b, al = a[:, :, 0], a[:, :, 1], a[:, :, 2], a[:, :, 3]
+    ink = al > 0
+    hair = (r > 150) & (r - b > 80) & (g < 175) & (g > 40) & ink
+    hl, hn = ndi.label(hair, structure=np.ones((3, 3)))
+    if hn == 0:
+        return None
+    sizes = ndi.sum(hair, hl, range(1, hn + 1))
+    mass = hl == (int(np.argmax(sizes)) + 1)
+    skin = skin_mask(fig)
+    sl, sn = ndi.label(skin, structure=np.ones((3, 3)))
+    if sn:
+        near = ndi.binary_dilation(mass, iterations=6)
+        ssz = ndi.sum(skin, sl, range(1, sn + 1))
+        cands = [i + 1 for i in range(sn) if (sl == i + 1)[near].any()]
+        face = sl == (max(cands, key=lambda i: ssz[i - 1]) if cands else int(np.argmax(ssz)) + 1)
+    else:
+        face = np.zeros(ink.shape, bool)
+    head = ndi.binary_fill_holes(mass | face)
+    ys, xs = np.where(head)
+    if len(ys) == 0:
+        return None
+    return (int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1, int(head.sum()))
+
+
 def fit_face_box(fig: Image.Image, ink_box):
     """The face on a whole drawing: the largest skin area in the head's own band.
 
@@ -229,9 +260,18 @@ def place_face(fig: Image.Image, sheet: FaceSheet, box, fracs,
 
 def build(drawing: Path, figure_px: int, frame, region=None, face=None,
           face_box=None, fracs=None, blink=False, mouth="closed", report=None,
-          drop_small=0.0):
-    """One drawing to one composed canvas. Returns (canvas, info)."""
+          drop_small=0.0, head_px=None):
+    """One drawing to one composed canvas. Returns (canvas, info).
+
+    head_px scales the figure so its head is that tall instead of setting the figure
+    height, which is how a pose that is not standing is kept at the same scale.
+    """
     fig, box = cut(drawing, region, drop_small)
+    if head_px:
+        hb = head_box(fig)
+        if hb is None:
+            raise SystemExit("%s: no head found to match" % drawing)
+        figure_px = int(round((box[3] - box[1]) * head_px / float(hb[3] - hb[1])))
     parts = ink_parts(fig, box)
     info = {"drawing": str(drawing), "drawing_px": list(fig.size), "ink_box": list(box),
             "ink_px": [box[2] - box[0], box[3] - box[1]], "masses": parts[:5],
@@ -249,6 +289,11 @@ def build(drawing: Path, figure_px: int, frame, region=None, face=None,
         info["eyes"] = {"centre": [round(v, 1) for v in eye_c], "width": round(eye_w, 1)}
         info["mouth"] = {"centre": [round(v, 1) for v in mouth_c], "width": round(mouth_w, 1)}
         fig = place_face(fig, sheet, fbox, fracs, blink, mouth)
+    hb = head_box(fig)
+    if hb:
+        sc = figure_px / float(box[3] - box[1])
+        info["head_box"] = list(hb[:4])
+        info["head_px"] = [int(round((hb[2] - hb[0]) * sc)), int(round((hb[3] - hb[1]) * sc))]
     small = scaled(fig, box, figure_px)
     canvas = compose(small, frame)
     info["canvas"] = list(canvas.size)
@@ -267,7 +312,7 @@ def cmd_still(a):
     canvas, info = build(Path(a.drawing), a.figure_height, frame,
                          region=a.region, face=a.face, face_box=a.face_box,
                          fracs=fracs, blink=a.blink, mouth=a.mouth, report=a.report,
-                         drop_small=a.drop_small)
+                         drop_small=a.drop_small, head_px=a.head_px)
     out = canvas
     if a.camera:
         z, cx, cy = (float(v) for v in a.camera.split(","))
@@ -279,6 +324,10 @@ def cmd_still(a):
              info["ink_box"]))
     if "warning" in info:
         print("note: " + info["warning"])
+    if "head_px" in info:
+        print("head %d x %d px on the frame (from a %dx%d head in the drawing)"
+              % (info["head_px"][0], info["head_px"][1],
+                 info["head_box"][2] - info["head_box"][0], info["head_box"][3] - info["head_box"][1]))
     if "face_box" in info:
         print("face box %s (%dx%d px)  eyes centre %s width %.1f  mouth centre %s width %.1f"
               % (info["face_box"], info["face_box_px"][0], info["face_box_px"][1],
@@ -325,15 +374,25 @@ def cmd_spec(a):
     if cfg:
         chk("canvas w", W, cfg["canvas"][0], 0)
         chk("canvas h", H, cfg["canvas"][1], 0)
-        chk("figure h", ink_h, cfg["figure_px"], 8)
         chk("hair top", box[1], cfg["top_of_hair_y"], 8)
         chk("sole row", sole_row, cfg["sole_y"], 8)
         chk("centre x", cx, cfg["centre_x"], 12)
+        hb = head_box(fig)
+        if hb and cfg.get("head_px"):
+            head_h = hb[3] - hb[1]
+            sc = cfg["head_px"] / float(head_h)
+            fig_h = ink_h * sc
+            print("  head %dx%d drawn  -> %.2fx  -> head %d px on the frame, figure %d px tall"
+                  % (hb[2] - hb[0], head_h, sc, cfg["head_px"], int(round(fig_h))))
+            print("  %-14s %-9s want %-9s %s" % ("figure at head", int(round(fig_h)),
+                                                 cfg["figure_px"],
+                                                 "ok" if abs(fig_h - cfg["figure_px"]) <= 40
+                                                 else "off by %+.0f" % (fig_h - cfg["figure_px"])))
+            print("  %-14s %-9s (this drawing's figure height is not the scale)" % ("", ""))
         try:
             fb = fit_face_box(fig, box)
-            print("  face skin      %dx%d px  box %s" % (fb[2] - fb[0], fb[3] - fb[1], list(fb)))
-            print("  head as drawn  %d px hair top to chin, want %d"
-                  % (fb[3] - box[1], cfg["head_px"][1]))
+            print("  face box       %dx%d px at %s (skin above the chin)"
+                  % (fb[2] - fb[0], fb[3] - fb[1], list(fb)))
         except SystemExit as e:
             print("  face skin      not found: %s" % e)
 
@@ -372,7 +431,9 @@ def cmd_clip(a):
             raise SystemExit("shot %d names no pose and no drawing" % (i + 1))
         if not drawing.is_absolute():
             drawing = base / drawing
-        if pose.get("native"):
+        if pose.get("head_px"):
+            figure_px = 0          # set by head_px inside build
+        elif pose.get("native"):
             fig0, box0 = cut(drawing, pose.get("region"), pose.get("drop_small", 0.0))
             figure_px = box0[3] - box0[1]
         else:
@@ -381,7 +442,8 @@ def cmd_clip(a):
                              face=pose.get("face") or spec.get("face_sheet"),
                              face_box=pose.get("face_box"), fracs=fracs,
                              blink=pose.get("blink", False), mouth=pose.get("mouth", "closed"),
-                             drop_small=pose.get("drop_small", spec.get("drop_small", 0.0)))
+                             drop_small=pose.get("drop_small", spec.get("drop_small", 0.0)),
+                             head_px=pose.get("head_px"))
         if info["ink_px"][1] < figure_px:
             print("note: %s is drawn %d px tall and is rendered at %d px, a %.2fx upscale"
                   % (drawing.name, info["ink_px"][1], figure_px, figure_px / float(info["ink_px"][1])))
@@ -423,6 +485,8 @@ def main():
     s.add_argument("--report", help="write the measurements to this JSON file")
     s.add_argument("--drop-small", type=float, default=0.0,
                    help="drop ink masses under this fraction of the largest (a cell label)")
+    s.add_argument("--head-px", type=int,
+                   help="scale so the head is this many px tall, instead of the figure height")
     s.add_argument("--face", help="face sheet, for a blank-face talking drawing")
     s.add_argument("--face-box", help="x0,y0,x1,y1 in the drawing's own pixels")
     s.add_argument("--blink", action="store_true")
