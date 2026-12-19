@@ -110,10 +110,14 @@ def scaled(fig: Image.Image, box, figure_px: int) -> Image.Image:
                        max(1, int(round(ink.size[1] * sc)))), Image.LANCZOS)
 
 
-def compose(fig: Image.Image, frame) -> Image.Image:
-    """Plant the scaled figure on a white frame, sole on the sole line."""
+def compose(fig: Image.Image, frame, margin: int = 8) -> Image.Image:
+    """Plant the scaled figure on a white canvas, sole on the sole line.
+
+    margin is the white space kept either side of the figure. It is what a pan travels
+    through: at zoom 1.0 the camera can move by (canvas width - frame width) px.
+    """
     W, H = frame
-    need_w = max(W, fig.size[0] + 16)
+    need_w = max(W, fig.size[0] + 2 * margin)
     need_h = max(H, int(np.ceil(fig.size[1] / SOLE)) + 1)
     out = Image.new("RGB", (need_w, need_h), (255, 255, 255))
     sole = int(need_h * SOLE)
@@ -146,11 +150,16 @@ def camera_at(keys, t: float):
 
 
 def through(canvas: Image.Image, zoom: float, cx: float, cy: float, frame) -> Image.Image:
-    """The canvas seen through a camera: crop, then back to the frame size."""
+    """The canvas seen through a camera: crop, then back to the frame size.
+
+    cx and cy are the crop's centre as fractions of the canvas, so a canvas wider than
+    the frame is what gives a pan somewhere to travel.
+    """
     W, H = frame
+    CW, CH = canvas.size
     cw, ch = W / max(1.0, zoom), H / max(1.0, zoom)
-    x0 = min(max(0.0, cx * W - cw / 2.0), W - cw)
-    y0 = min(max(0.0, cy * H - ch / 2.0), H - ch)
+    x0 = min(max(0.0, cx * CW - cw / 2.0), CW - cw)
+    y0 = min(max(0.0, cy * CH - ch / 2.0), CH - ch)
     crop = canvas.crop((int(round(x0)), int(round(y0)),
                         int(round(x0 + cw)), int(round(y0 + ch))))
     return crop.resize((W, H), Image.LANCZOS)
@@ -260,7 +269,7 @@ def place_face(fig: Image.Image, sheet: FaceSheet, box, fracs,
 
 def build(drawing: Path, figure_px: int, frame, region=None, face=None,
           face_box=None, fracs=None, blink=False, mouth="closed", report=None,
-          drop_small=0.0, head_px=None):
+          drop_small=0.0, head_px=None, margin=8):
     """One drawing to one composed canvas. Returns (canvas, info).
 
     head_px scales the figure so its head is that tall instead of setting the figure
@@ -295,8 +304,9 @@ def build(drawing: Path, figure_px: int, frame, region=None, face=None,
         info["head_box"] = list(hb[:4])
         info["head_px"] = [int(round((hb[2] - hb[0]) * sc)), int(round((hb[3] - hb[1]) * sc))]
     small = scaled(fig, box, figure_px)
-    canvas = compose(small, frame)
+    canvas = compose(small, frame, margin)
     info["canvas"] = list(canvas.size)
+    info["pan_travel_px"] = max(0, canvas.size[0] - frame[0])
     info["figure_on_canvas"] = list(small.size)
     if report:
         Path(report).write_text(json.dumps(info, indent=1))
@@ -312,7 +322,7 @@ def cmd_still(a):
     canvas, info = build(Path(a.drawing), a.figure_height, frame,
                          region=a.region, face=a.face, face_box=a.face_box,
                          fracs=fracs, blink=a.blink, mouth=a.mouth, report=a.report,
-                         drop_small=a.drop_small, head_px=a.head_px)
+                         drop_small=a.drop_small, head_px=a.head_px, margin=a.margin)
     out = canvas
     if a.camera:
         z, cx, cy = (float(v) for v in a.camera.split(","))
@@ -443,7 +453,8 @@ def cmd_clip(a):
                              face_box=pose.get("face_box"), fracs=fracs,
                              blink=pose.get("blink", False), mouth=pose.get("mouth", "closed"),
                              drop_small=pose.get("drop_small", spec.get("drop_small", 0.0)),
-                             head_px=pose.get("head_px"))
+                             head_px=pose.get("head_px"),
+                             margin=pose.get("margin", spec.get("margin", 8)))
         if info["ink_px"][1] < figure_px:
             print("note: %s is drawn %d px tall and is rendered at %d px, a %.2fx upscale"
                   % (drawing.name, info["ink_px"][1], figure_px, figure_px / float(info["ink_px"][1])))
@@ -485,6 +496,8 @@ def main():
     s.add_argument("--report", help="write the measurements to this JSON file")
     s.add_argument("--drop-small", type=float, default=0.0,
                    help="drop ink masses under this fraction of the largest (a cell label)")
+    s.add_argument("--margin", type=int, default=8,
+                   help="white px kept either side of the figure; a pan travels this much")
     s.add_argument("--head-px", type=int,
                    help="scale so the head is this many px tall, instead of the figure height")
     s.add_argument("--face", help="face sheet, for a blank-face talking drawing")

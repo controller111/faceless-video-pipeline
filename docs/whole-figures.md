@@ -41,6 +41,8 @@ the spread across drawings is visible.
 
 - `--region x0,y0,x1,y1` cuts one figure out of a sheet first.
 - `--drop-small F` drops ink masses under that fraction of the largest, for a cell label.
+- `--margin N` keeps N px of white either side of the figure. That margin is what a pan
+  travels through: at zoom 1.0 the camera can move by (canvas width - frame width) px.
 - `--camera zoom,cx,cy` is a static framing: zoom 1.0 is the whole frame, 1.3 is a
   third closer, cx/cy is the crop's centre as fractions of the frame.
 - `--figure-height` defaults to the character's `figure_px` (960).
@@ -82,7 +84,11 @@ renderer knows a pose by name.
 - Rendering a figure taller than it is drawn prints the upscale factor rather than
   silently softening it. The walk strip is 770 px tall and stays at 770.
 - `camera` with explicit `{t, zoom, x, y}` keys is still accepted for a move with more
-  than two points. Keys are eased with a smoothstep, and the crop never leaves the frame.
+  than two points. Keys are eased with a smoothstep, and the crop never leaves the canvas.
+- cx and cy are fractions of the **canvas**, so a canvas wider than the frame is what
+  gives a pan somewhere to go. A lying figure that overruns the frame gets its margin
+  from the pose (`"margin": 61` gives 180 px of travel), and the shot pans across it at
+  zoom 1.0 so nothing resamples.
 
 ## The face on a blank talking drawing
 
