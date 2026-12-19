@@ -1,0 +1,285 @@
+{
+ "character": "kai",
+ "route": "whole figures: one drawing per pose, cut off white, head-matched scale, camera moves",
+ "pose_set": "Kai's approved pose set, settled 2026-12-19",
+ "reference_head_px": 255,
+ "reference_note": "Every drawing is scaled so its head matches 255 px on the frame; the figure height that falls out is recorded per pose. The head is measured as the biggest hair mass plus the face skin it touches (rig/wholefigure.py head_box), so a lying or kneeling pose measures the same way as a standing one. anchor sole = the figure stands on the sole line; anchor centre = the figure is wider than it is tall and is centred in the frame.",
+ "canvas": [
+  2048,
+  1152
+ ],
+ "poses": {
+  "01_stand_neutral": {
+   "file": "01_stand_neutral.jpg",
+   "source_px": [
+    2048,
+    1152
+   ],
+   "sha256": "34a68c4697dee6ba71b732ddb5c759308308fb2881adcaf57b572c93c37d1568",
+   "ink_box": [
+    931,
+    256,
+    1117,
+    900
+   ],
+   "ink_px": [
+    186,
+    644
+   ],
+   "sole_row": 899,
+   "centre_x": 1024.0,
+   "head_box": [
+    939,
+    262,
+    1107,
+    432
+   ],
+   "head_px": [
+    168,
+    170
+   ],
+   "head_area": 17696,
+   "scale_to_reference_head": 1.5,
+   "figure_px_on_frame": 966,
+   "anchor": "sole"
+  },
+  "02_sleep_side": {
+   "file": "02_sleep_side.jpg",
+   "source_px": [
+    2048,
+    1152
+   ],
+   "sha256": "0aa32234506e2df04b3c1fbd82adf7e6563b66b267e5e8079444ad54a34e2b64",
+   "ink_box": [
+    224,
+    356,
+    1812,
+    791
+   ],
+   "ink_px": [
+    1588,
+    435
+   ],
+   "sole_row": 790,
+   "centre_x": 1018.0,
+   "head_box": [
+    227,
+    360,
+    661,
+    759
+   ],
+   "head_px": [
+    434,
+    399
+   ],
+   "head_area": 114388,
+   "scale_to_reference_head": 0.6391,
+   "figure_px_on_frame": 278,
+   "anchor": "centre"
+  },
+  "03_sit": {
+   "file": "03_sit.jpg",
+   "source_px": [
+    2048,
+    1152
+   ],
+   "sha256": "3a37d3a706282917aca6e6ed198ea4ea4664154f55c71da587d1cdf2b99499e7",
+   "ink_box": [
+    757,
+    78,
+    1355,
+    1112
+   ],
+   "ink_px": [
+    598,
+    1034
+   ],
+   "sole_row": 1111,
+   "centre_x": 1056.0,
+   "head_box": [
+    891,
+    83,
+    1160,
+    406
+   ],
+   "head_px": [
+    269,
+    323
+   ],
+   "head_area": 50799,
+   "scale_to_reference_head": 0.7895,
+   "figure_px_on_frame": 816,
+   "anchor": "sole"
+  },
+  "04_arm_raised": {
+   "file": "04_arm_raised.jpg",
+   "source_px": [
+    2048,
+    1152
+   ],
+   "sha256": "de730a1e0e908317c4683c4c208b9ec2e4a77bbbfb57c9ff1b18e406a22dd73b",
+   "ink_box": [
+    860,
+    132,
+    1252,
+    1037
+   ],
+   "ink_px": [
+    392,
+    905
+   ],
+   "sole_row": 1036,
+   "centre_x": 1056.0,
+   "head_box": [
+    911,
+    136,
+    1137,
+    362
+   ],
+   "head_px": [
+    226,
+    226
+   ],
+   "head_area": 32032,
+   "scale_to_reference_head": 1.1283,
+   "figure_px_on_frame": 1021,
+   "anchor": "sole"
+  },
+  "05_kneel": {
+   "file": "05_kneel.jpg",
+   "source_px": [
+    2048,
+    1152
+   ],
+   "sha256": "5d1ef3e08a85703b3b5b4bc6d843b94323eae2275988ff8d48508aff2022cc70",
+   "ink_box": [
+    613,
+    220,
+    1272,
+    930
+   ],
+   "ink_px": [
+    659,
+    710
+   ],
+   "sole_row": 929,
+   "centre_x": 942.5,
+   "head_box": [
+    1008,
+    226,
+    1265,
+    509
+   ],
+   "head_px": [
+    257,
+    283
+   ],
+   "head_area": 46797,
+   "scale_to_reference_head": 0.9011,
+   "figure_px_on_frame": 640,
+   "anchor": "sole"
+  },
+  "06_stand_neutral_b": {
+   "file": "06_stand_neutral_b.jpg",
+   "source_px": [
+    2048,
+    1152
+   ],
+   "sha256": "ec6a80ce56057495b2acf9d465bc58f171df57eb4b31e9c2f2342e6ca9332afe",
+   "ink_box": [
+    907,
+    247,
+    1140,
+    909
+   ],
+   "ink_px": [
+    233,
+    662
+   ],
+   "sole_row": 908,
+   "centre_x": 1023.5,
+   "head_box": [
+    939,
+    252,
+    1105,
+    427
+   ],
+   "head_px": [
+    166,
+    175
+   ],
+   "head_area": 17943,
+   "scale_to_reference_head": 1.4571,
+   "figure_px_on_frame": 965,
+   "anchor": "sole"
+  },
+  "07_walk": {
+   "file": "07_walk.jpg",
+   "source_px": [
+    2048,
+    1152
+   ],
+   "sha256": "b831c1d4e142efc7bb2b3e973fb241a6efc9ab1a27b4832053e2e140ddf40475",
+   "ink_box": [
+    782,
+    85,
+    1186,
+    1088
+   ],
+   "ink_px": [
+    404,
+    1003
+   ],
+   "sole_row": 1087,
+   "centre_x": 984.0,
+   "head_box": [
+    923,
+    89,
+    1165,
+    384
+   ],
+   "head_px": [
+    242,
+    295
+   ],
+   "head_area": 38756,
+   "scale_to_reference_head": 0.8644,
+   "figure_px_on_frame": 867,
+   "anchor": "sole"
+  },
+  "08_arm_bent": {
+   "file": "08_arm_bent.jpg",
+   "source_px": [
+    2048,
+    1152
+   ],
+   "sha256": "3ae7176e10f46822a58081154b0757f877b17161fe2f0d64d4feadf57e145201",
+   "ink_box": [
+    904,
+    251,
+    1142,
+    901
+   ],
+   "ink_px": [
+    238,
+    650
+   ],
+   "sole_row": 900,
+   "centre_x": 1023.0,
+   "head_box": [
+    907,
+    256,
+    1083,
+    444
+   ],
+   "head_px": [
+    176,
+    188
+   ],
+   "head_area": 19447,
+   "scale_to_reference_head": 1.3564,
+   "figure_px_on_frame": 882,
+   "anchor": "sole"
+  }
+ }
+}
