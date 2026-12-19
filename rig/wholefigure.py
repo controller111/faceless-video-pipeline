@@ -492,6 +492,125 @@ def cmd_clip(a):
     print("wrote %s  %d frames  %.3f s  %dx%d" % (out, n, n / float(fps), frame[0], frame[1]))
 
 
+# ----------------------------------------------------------------- the film
+
+_CACHE = {}
+
+
+def _piece(path, tol=0.004):
+    """A drawing cut to its ink, with the numbers a cue needs. Cached, because a
+    sequence asks for the same drawing many times."""
+    key = ("piece", str(path), tol)
+    if key not in _CACHE:
+        fig, box = cut(Path(path), None, tol)
+        ink = fig.crop(box)
+        hb = head_box(ink)
+        _CACHE[key] = (ink, box[3] - box[1], (hb[3] - hb[1]) if hb else None)
+    return _CACHE[key]
+
+
+def _resized(ink, key_src, w, h, alpha=1.0):
+    key = ("rs", key_src, w, h, round(alpha, 3))
+    hit = _CACHE.get(key)
+    if hit is None:
+        r = ink.resize((max(1, w), max(1, h)), Image.LANCZOS)
+        if alpha < 1.0:
+            r = r.copy()
+            r.putalpha(r.getchannel("A").point(lambda v: int(v * alpha)))
+        _CACHE[key] = r
+        hit = r
+    return hit
+
+
+def cue_at(cue, t, t0, t1, base, width):
+    """The drawing a cue shows at time t: image, centre x in px, ink height px.
+
+    A cue is a drawing (or a seq of drawings at a rate) held across t0..t1 with h or
+    head interpolated from the first to the second value, and x likewise. Nothing here
+    knows which pose it is: a push is h1 > h, a walk across is x1 > x.
+    """
+    u = 0.0 if t1 <= t0 else min(1.0, max(0.0, (t - t0) / (t1 - t0)))
+    if cue.get("seq"):
+        rate = float(cue.get("rate", 8.0))
+        i = min(len(cue["seq"]) - 1, int((t - t0) * rate))
+        src = cue["seq"][i]
+    else:
+        src = cue["src"]
+    p = Path(src)
+    if not p.is_absolute():
+        p = base / p
+    ink, ink_h, head_h = _piece(p, cue.get("tol", 0.004))
+    if "head" in cue:
+        target = cue["head"] + (cue.get("head1", cue["head"]) - cue["head"]) * u
+        if not head_h:
+            raise SystemExit("%s: no head found to match" % p)
+        sc = target / float(head_h)
+    else:
+        h0 = cue.get("h", ink_h)
+        target = h0 + (cue.get("h1", h0) - h0) * u
+        sc = target / float(ink_h)
+    w = max(1, int(round(ink.size[0] * sc)))
+    h = max(1, int(round(ink.size[1] * sc)))
+    x0 = cue.get("x", width / 2.0)
+    x = x0 + (cue.get("x1", x0) - x0) * u
+    a0 = cue.get("alpha", 1.0)
+    a = a0 + (cue.get("alpha1", a0) - a0) * u
+    return _resized(ink, (str(p), cue.get("tol", 0.004)), w, h, a), x, ink_h
+
+
+def film_frame(spec, t, base):
+    """One output frame: white canvas, every cue live at t pasted in order."""
+    W, H = spec["canvas"]
+    ground = spec.get("ground", H - 60)
+    out = Image.new("RGB", (W, H), (255, 255, 255))
+    for sec in spec["sections"]:
+        if not (sec["t0"] <= t < sec["t1"]):
+            continue
+        for cue in sec["cues"]:
+            c0 = cue.get("t0", sec["t0"])
+            c1 = cue.get("t1", sec["t1"])
+            if not (c0 <= t < c1):
+                continue
+            img, x, _ = cue_at(cue, t, c0, c1, base, W)
+            left = int(round(x - img.size[0] / 2.0))
+            top = int(round(ground - img.size[1])) if cue.get("ground", True) else int(round(cue.get("y", 0)))
+            out.paste(img, (left, top), img)
+    return out
+
+
+def cmd_film(a):
+    """Render a film: sections of cues, piped straight to ffmpeg. Silent, no text."""
+    spec = json.loads(Path(a.shots).read_text())
+    base = Path(a.shots).resolve().parent
+    W, H = spec["canvas"]
+    fps = spec.get("fps", 30)
+    n = int(round(float(spec["seconds"]) * fps))
+    out = Path(a.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    proc = subprocess.Popen(
+        ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
+         "-s", "%dx%d" % (W, H), "-r", str(fps), "-i", "-", "-c:v", "libx264",
+         "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out)],
+        stdin=subprocess.PIPE)
+    stills = Path(a.stills_dir) if a.stills_dir else None
+    if stills:
+        stills.mkdir(parents=True, exist_ok=True)
+    for i in range(n):
+        t = i / float(fps)
+        f = film_frame(spec, t, base)
+        proc.stdin.write(f.tobytes())
+        for ts in a.stills or []:
+            if abs(t - ts) < 0.5 / fps:
+                f.save(stills / ("t%06.2f.png" % t))
+    proc.stdin.close()
+    proc.wait()
+    if proc.returncode:
+        raise SystemExit("ffmpeg failed")
+    for sec in spec["sections"]:
+        print("  %-16s %5.2f s  %d cues" % (sec.get("name", ""), sec["t1"] - sec["t0"], len(sec["cues"])))
+    print("wrote %s  %d frames  %.2f s  %dx%d  %d fps" % (out, n, n / float(fps), W, H, fps))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -537,6 +656,14 @@ def main():
     sp.add_argument("--figure", default="characters/kai/figure.json")
     sp.add_argument("--drop-small", type=float, default=0.0)
     sp.set_defaults(fn=cmd_spec)
+
+    fm = sub.add_parser("film", help="render a film of frame sequences to mp4")
+    fm.add_argument("--shots", required=True, help="the film spec JSON")
+    fm.add_argument("--out", required=True)
+    fm.add_argument("--stills", type=lambda v: [float(x) for x in v.split(",")],
+                    help="times to also save as PNG, for inspection")
+    fm.add_argument("--stills-dir", help="where those PNGs go")
+    fm.set_defaults(fn=cmd_film)
 
     c = sub.add_parser("clip", help="render a shot list to mp4")
     c.add_argument("--shots", required=True)

@@ -1,0 +1,178 @@
+{
+ "canvas": [
+  1920,
+  1080
+ ],
+ "fps": 30,
+ "seconds": 59.5,
+ "ground": 1030,
+ "note": "Test film: one section per motion, silent, white, no text. A cue is a drawing or a sequence of drawings held across its window, with h (figure ink height) or head (head height) and x interpolated first-to-second. Upright drawings hold figure height 960, which is the height every batch was drawn at; bent and lying drawings match the head at 255, because figure height is not comparable between a standing, a kneeling and a lying pose. Ground is 1030 so the push at the end of section 1 still has 18 px above the head; nothing in the film touches the frame edge.",
+ "sections": [
+  {
+   "name": "1 standing push",
+   "t0": 0,
+   "t1": 8.5,
+   "cues": [
+    {
+     "src": "../poses/01_stand_neutral.jpg",
+     "h": 960,
+     "h1": 1012,
+     "x": 960
+    }
+   ]
+  },
+  {
+   "name": "2 side walk across",
+   "t0": 8.5,
+   "t1": 17.0,
+   "cues": [
+    {
+     "seq": [
+      "../frames/walk_side/01.jpg",
+      "../frames/walk_side/02.jpg",
+      "../frames/walk_side/03.jpg",
+      "../frames/walk_side/04.jpg",
+      "../frames/walk_side/05.jpg",
+      "../frames/walk_side/06.jpg",
+      "../frames/walk_side/07.jpg",
+      "../frames/walk_side/08.jpg"
+     ],
+     "rate": 8,
+     "h": 960,
+     "x": -120,
+     "x1": 2040
+    }
+   ]
+  },
+  {
+   "name": "3 back-view walk",
+   "t0": 17.0,
+   "t1": 25.5,
+   "cues": [
+    {
+     "seq": [
+      "../frames/walk_back/01.jpg",
+      "../frames/walk_back/02.jpg",
+      "../frames/walk_back/03.jpg",
+      "../frames/walk_back/04.jpg",
+      "../frames/walk_back/05.jpg",
+      "../frames/walk_back/06.jpg",
+      "../frames/walk_back/07.jpg",
+      "../frames/walk_back/08.jpg"
+     ],
+     "rate": 8,
+     "h": 960,
+     "x": 960
+    }
+   ]
+  },
+  {
+   "name": "4 point and hold",
+   "t0": 25.5,
+   "t1": 34.0,
+   "cues": [
+    {
+     "seq": [
+      "../frames/point/01.jpg",
+      "../frames/point/02.jpg",
+      "../frames/point/03.jpg",
+      "../frames/point/05.jpg",
+      "../frames/point/08.jpg"
+     ],
+     "rate": 4,
+     "h": 960,
+     "x": 960,
+     "t1": 26.75
+    },
+    {
+     "src": "../frames/point/08.jpg",
+     "h": 960,
+     "x": 960,
+     "t0": 26.75
+    }
+   ]
+  },
+  {
+   "name": "5 arm raise and wave",
+   "t0": 34.0,
+   "t1": 42.5,
+   "cues": [
+    {
+     "seq": [
+      "../frames/arm_raise/01.jpg",
+      "../frames/arm_raise/02.jpg",
+      "../frames/arm_raise/03.jpg",
+      "../frames/arm_raise/04.jpg",
+      "../frames/arm_raise/05.jpg",
+      "../frames/arm_raise/06.jpg",
+      "../frames/arm_raise/07.jpg",
+      "../frames/arm_raise/08.jpg"
+     ],
+     "rate": 6,
+     "h": 960,
+     "x": 960,
+     "t1": 35.35
+    },
+    {
+     "seq": [
+      "../frames/arm_raise/05.jpg",
+      "../frames/arm_raise/06.jpg",
+      "../frames/arm_raise/07.jpg",
+      "../frames/arm_raise/08.jpg"
+     ],
+     "rate": 6,
+     "h": 960,
+     "x": 960,
+     "t0": 35.35
+    }
+   ]
+  },
+  {
+   "name": "6 sitting down",
+   "t0": 42.5,
+   "t1": 51.0,
+   "cues": [
+    {
+     "seq": [
+      "../frames/_unsorted/batch2_01.jpg",
+      "../frames/_unsorted/batch2_02.jpg",
+      "../frames/_unsorted/batch2_03.jpg",
+      "../frames/_unsorted/batch2_04.jpg",
+      "../poses/05_kneel.jpg",
+      "../poses/03_sit.jpg"
+     ],
+     "rate": 2.4,
+     "head": 255,
+     "x": 960,
+     "t1": 45.0
+    },
+    {
+     "src": "../poses/03_sit.jpg",
+     "head": 255,
+     "x": 960,
+     "t0": 45.0
+    }
+   ]
+  },
+  {
+   "name": "7 lying down asleep (cut)",
+   "t0": 51.0,
+   "t1": 59.5,
+   "cues": [
+    {
+     "src": "../poses/03_sit.jpg",
+     "head": 255,
+     "x": 960,
+     "t1": 52.5
+    },
+    {
+     "src": "../poses/02_sleep_side.jpg",
+     "head": 255,
+     "head1": 262,
+     "x": 960,
+     "t0": 52.5
+    }
+   ]
+  }
+ ]
+}

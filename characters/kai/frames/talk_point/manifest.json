@@ -1,0 +1,68 @@
+{
+ "group": "talk_point",
+ "frames": 4,
+ "canvas_px": [
+  2048,
+  1152
+ ],
+ "head_px_median": 250.0,
+ "note": "Measured off the sent jpgs: ink box and head box (biggest hair mass plus the face skin it touches), head width in the drawing's own pixels. scale_to_head_255 is what the still route uses; head_px_at_figure_960 is what the film uses, because every frame in these batches is drawn at the same 960 px ink height.",
+ "measurements": [
+  {
+   "file": "01.jpg",
+   "ink_px": [
+    380,
+    960
+   ],
+   "head_px": [
+    249,
+    257
+   ],
+   "scale_to_head_255": 1.024,
+   "figure_px_at_head_255": 983,
+   "head_px_at_figure_960": 249
+  },
+  {
+   "file": "02.jpg",
+   "ink_px": [
+    395,
+    960
+   ],
+   "head_px": [
+    253,
+    259
+   ],
+   "scale_to_head_255": 1.008,
+   "figure_px_at_head_255": 968,
+   "head_px_at_figure_960": 253
+  },
+  {
+   "file": "03.jpg",
+   "ink_px": [
+    396,
+    960
+   ],
+   "head_px": [
+    251,
+    259
+   ],
+   "scale_to_head_255": 1.016,
+   "figure_px_at_head_255": 975,
+   "head_px_at_figure_960": 251
+  },
+  {
+   "file": "04.jpg",
+   "ink_px": [
+    398,
+    961
+   ],
+   "head_px": [
+    247,
+    255
+   ],
+   "scale_to_head_255": 1.032,
+   "figure_px_at_head_255": 992,
+   "head_px_at_figure_960": 247
+  }
+ ]
+}

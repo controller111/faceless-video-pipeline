@@ -1,0 +1,124 @@
+{
+ "group": "arm_raise",
+ "frames": 8,
+ "canvas_px": [
+  2048,
+  1152
+ ],
+ "head_px_median": 272.5,
+ "note": "Measured off the sent jpgs: ink box and head box (biggest hair mass plus the face skin it touches), head width in the drawing's own pixels. scale_to_head_255 is what the still route uses; head_px_at_figure_960 is what the film uses, because every frame in these batches is drawn at the same 960 px ink height.",
+ "measurements": [
+  {
+   "file": "01.jpg",
+   "ink_px": [
+    382,
+    956
+   ],
+   "head_px": [
+    279,
+    251
+   ],
+   "scale_to_head_255": 0.914,
+   "figure_px_at_head_255": 874,
+   "head_px_at_figure_960": 280
+  },
+  {
+   "file": "02.jpg",
+   "ink_px": [
+    360,
+    960
+   ],
+   "head_px": [
+    280,
+    250
+   ],
+   "scale_to_head_255": 0.911,
+   "figure_px_at_head_255": 874,
+   "head_px_at_figure_960": 280
+  },
+  {
+   "file": "03.jpg",
+   "ink_px": [
+    392,
+    961
+   ],
+   "head_px": [
+    281,
+    249
+   ],
+   "scale_to_head_255": 0.907,
+   "figure_px_at_head_255": 872,
+   "head_px_at_figure_960": 281
+  },
+  {
+   "file": "04.jpg",
+   "ink_px": [
+    388,
+    958
+   ],
+   "head_px": [
+    276,
+    248
+   ],
+   "scale_to_head_255": 0.924,
+   "figure_px_at_head_255": 885,
+   "head_px_at_figure_960": 277
+  },
+  {
+   "file": "05.jpg",
+   "ink_px": [
+    372,
+    960
+   ],
+   "head_px": [
+    269,
+    249
+   ],
+   "scale_to_head_255": 0.948,
+   "figure_px_at_head_255": 910,
+   "head_px_at_figure_960": 269
+  },
+  {
+   "file": "06.jpg",
+   "ink_px": [
+    373,
+    961
+   ],
+   "head_px": [
+    268,
+    248
+   ],
+   "scale_to_head_255": 0.951,
+   "figure_px_at_head_255": 914,
+   "head_px_at_figure_960": 268
+  },
+  {
+   "file": "07.jpg",
+   "ink_px": [
+    373,
+    960
+   ],
+   "head_px": [
+    269,
+    250
+   ],
+   "scale_to_head_255": 0.948,
+   "figure_px_at_head_255": 910,
+   "head_px_at_figure_960": 269
+  },
+  {
+   "file": "08.jpg",
+   "ink_px": [
+    369,
+    961
+   ],
+   "head_px": [
+    266,
+    249
+   ],
+   "scale_to_head_255": 0.959,
+   "figure_px_at_head_255": 921,
+   "head_px_at_figure_960": 266
+  }
+ ]
+}

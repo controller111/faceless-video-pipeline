@@ -118,3 +118,28 @@ thing that survives a tight close-up.
 
 `spec` prints the drawing's ink box, figure height, hair top, sole row, centre x and the
 face skin box, each against `figure.json` with the delta. Nothing is corrected silently.
+
+## Film: sequences of frames
+
+`wholefigure.py film --shots <spec.json> --out <mp4>` renders a film of frame sequences
+straight to H.264 through a pipe, silent, on a white canvas. A spec is sections of cues:
+
+    {"canvas": [1920, 1080], "fps": 30, "seconds": 59.5, "ground": 1030,
+     "sections": [
+       {"name": "walk", "t0": 8.5, "t1": 17.0, "cues": [
+         {"seq": ["../frames/walk_side/01.jpg", "..."], "rate": 8, "h": 960,
+          "x": -120, "x1": 2040}]},
+       {"name": "sit", "t0": 42.5, "t1": 51.0, "cues": [
+         {"seq": ["..."], "rate": 2.4, "head": 255, "t1": 45.0},
+         {"src": "../poses/03_sit.jpg", "head": 255, "t0": 45.0}]}]}
+
+A cue is a drawing, or a `seq` of drawings shown at `rate` drawings per second, held across
+its window. `h` is the figure's ink height in px and `head` is the head height in px (the
+same rule `still` uses); both interpolate to `h1` / `head1` across the window, which is how
+a push is written. `x` is the centre in px and interpolates to `x1`, which is how a walk
+crosses the frame. `alpha` / `alpha1` fade a cue in or out. `ground` is the sole line: every
+cue that does not set `ground: false` stands on it, so every drawing in the film shares one
+floor. A cue may set its own `t0` / `t1` inside its section.
+
+Nothing in the film command knows which pose it is rendering. A push, a walk across, a
+cross-fade and a held drawing are all the same line of data.
